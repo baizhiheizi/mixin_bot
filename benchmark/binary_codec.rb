@@ -19,6 +19,9 @@ ITERATIONS = Integer(ENV.fetch('ITERATIONS', 10_000))
 ROUNDS = Integer(ENV.fetch('ROUNDS', 5))
 ASSET = 'b9f49cf777dc4d03bc54cd1367eebca319f8603ea1ce18910d09e2c540c630d8'
 CHAIN = '43d61dcde413450d80b8101d5e903357'
+UID = '772e6bef-3bff-4fcc-987d-29bafca74d63'
+UUID_MEMBERS = %w[772e6bef-3bff-4fcc-987d-29bafca74d63 3552d116-b29d-4d72-9b24-3ca3b2e0f9c2].freeze
+PUBLIC_KEY = (([0x11] * 32) + ([0x22] * 32)).pack('C*').freeze
 HASHES = %w[
   750540f569de3878bd384b1f107d69ce7619a84e29e353530b9d1c5506cf7bc8
   2bbab12bf60343dbb1c2a51a743ea6ec619dc3204b5682c31dbbfe766ca23efc
@@ -90,11 +93,13 @@ nfo = {
   extra: 'ff20cfcd4be747a165ec26f177b9b5ae6878eb9907434f4d936d0bef76064b4a'
 }
 nfo_memo = MixinBot::Nfo.new(**nfo).mint_memo
-recipient = MixinBot::MixAddress.from_members(
-  members: %w[772e6bef-3bff-4fcc-987d-29bafca74d63 3552d116-b29d-4d72-9b24-3ca3b2e0f9c2], threshold: 2
-)
+recipient = MixinBot::MixAddress.from_members(members: UUID_MEMBERS, threshold: 2)
 entries = invoice_entries
 invoice_address = MixinBot::Invoice.new(recipient:, entries:).address
+xin_address = MixinBot::MainAddress.new(public_key: PUBLIC_KEY).address
+xin_mix_address = MixinBot::MixAddress.from_members(members: [xin_address], threshold: 1).address
+base58_payload = recipient.payload + ("\0".b * 4)
+base58_digits = Base58.binary_to_base58(base58_payload, :bitcoin)
 
 loaded = $LOADED_FEATURES.grep(%r{/mixin_bot\.rb$}).first
 puts "ruby #{RUBY_VERSION} | mixin_bot #{MixinBot::VERSION} | #{loaded} | min of #{ROUNDS} x #{ITERATIONS}"
@@ -114,6 +119,18 @@ report('unique_token_id') { MixinBot::Nfo.new(collection: 'da0d22b0-b966-4f41-b2
 puts '-- Invoice --'
 report('encode (2 entries)') { MixinBot::Invoice.new(recipient:, entries:) }
 report('decode (2 entries)') { MixinBot::Invoice.new(address: invoice_address) }
+puts '-- Address --'
+report('UUID.new(hex:).packed') { MixinBot::UUID.new(hex: UID).packed }
+report('MainAddress.new(public_key:).address') { MixinBot::MainAddress.new(public_key: PUBLIC_KEY).address }
+report('MainAddress.new(address:).public_key') { MixinBot::MainAddress.new(address: xin_address).public_key }
+report('MixAddress.from_members (2 UUIDs)') { MixinBot::MixAddress.from_members(members: UUID_MEMBERS, threshold: 2) }
+report('MixAddress.parse (2 UUIDs)') { MixinBot::MixAddress.parse(recipient.address) }
+report('MixAddress.parse (1 XIN)') { MixinBot::MixAddress.parse(xin_mix_address) }
+# Base58 exists from the address change on; skip it for an older tree.
+if defined?(MixinBot::Utils::Base58)
+  report('Base58.encode (27 B)') { MixinBot::Utils::Base58.encode(base58_payload) }
+  report('Base58.decode (27 B)') { MixinBot::Utils::Base58.decode(base58_digits) }
+end
 puts '-- Utils primitives --'
 report('encode_uint16 (Array)') { MixinBot.utils.encode_uint16(300) }
 report('encode_int (Array)') { MixinBot.utils.encode_int(150_000_000) }

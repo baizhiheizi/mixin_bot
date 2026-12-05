@@ -126,6 +126,15 @@ module MixinBot
       assert_equal 'invalid invoice reference type: 9', error.message
     end
 
+    def test_options_accept_string_keys
+      entry = MixinBot::InvoiceEntry.new(
+        'trace_id' => @invoice_entry_one.trace_id, 'asset_id' => @invoice_entry_one.asset_id, 'amount' => '0.5', 'extra' => 'x'
+      )
+      invoice = MixinBot::Invoice.new('recipient' => MixinBot::MixAddress.new('address' => @recipient_address), 'entries' => [entry])
+
+      assert_equal [entry.trace_id], MixinBot::Invoice.new('address' => invoice.address).entries.map(&:trace_id)
+    end
+
     private
 
     def invoice_address(payload)

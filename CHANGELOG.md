@@ -35,6 +35,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The session count is the little-endian `uint16` it was always written as. Its high byte used to be dropped, so a message for 256 or more sessions came back as `''`.
   - A session slot that the payload cuts in two is skipped, instead of raising from inside it. Over the 534 cut points of a three-session message, read for its first and its last session: for the last one the previous code raised `NoMethodError` (80) or `InvalidUuidFormatError` (19) where `''` comes back now; for the first one a cut inside the GCM nonce raised `NoMethodError` (116) where the `ArgumentError` it already raised for 12 such cuts comes back now (`iv must be 12 bytes`). The other 319 outcomes are the same.
 
+- **Addresses are Base58-ed in the gem** (`MixinBot::Utils::Base58`, bitcoin alphabet) rather than by the base58 gem, whose every digit cost a big integer division and a String rebuild: that is where `MainAddress` and `MixAddress` encode and decode spent most of their time. The output is the gem's down to the encoding of the result and its treatment of leading zeros, empty input and all-`1` strings (checked against it on 4 761 values and on random input in the tests), and so are the errors: a byte that is not a Base58 digit still raises Ruby's `ArgumentError`. Along the same lines `MixinBot::UUID`, `MixinBot::MixAddress`, `MixinBot::Invoice` and `MixinBot::InvoiceEntry` no longer copy their options through `with_indifferent_access` (String keys are still accepted), `MixAddress#decode` slices members with `byteslice` instead of `chars.each_slice`, and `UUID#unpacked` interpolates instead of `format`ing. That closes what the previous release note left open — invoice *decode* was dominated by address and UUID parsing. Median of 3 interleaved runs each the minimum of 5 × 10 000 calls (`bundle exec ruby benchmark/binary_codec.rb [path/to/old/lib]`):
+
+  | | before | after |
+  |---|---|---|
+  | `UUID.new(hex:).packed` | 11 allocs, 2.1 µs | 6 allocs, 0.8 µs (−45% / −61%) |
+  | `MainAddress.new(public_key:)` | 777 allocs, 33.0 µs | 48 allocs, 10.5 µs (−94% / −68%) |
+  | `MainAddress.new(address:)` | 907 allocs, 47.8 µs | 39 allocs, 9.9 µs (−96% / −79%) |
+  | `MixAddress.from_members` — 2 UUIDs | 464 allocs, 28.7 µs | 54 allocs, 10.4 µs (−88% / −64%) |
+  | `MixAddress.parse` — 2 UUIDs | 534 allocs, 39.1 µs | 57 allocs, 12.6 µs (−89% / −68%) |
+  | `MixAddress.parse` — 1 XIN | 1 811 allocs, 90.7 µs | 94 allocs, 23.4 µs (−95% / −74%) |
+  | invoice encode — 2 entries | 89 allocs, 21.3 µs | 67 allocs, 12.5 µs (−25% / −41%) |
+  | invoice decode — 2 entries | 600 allocs, 58.7 µs | 145 allocs, 27.5 µs (−76% / −53%) |
+
+  Of 807 recorded calls to these classes — every kind of member list and address, payloads of every length around the header, invoices cut and garbled at every byte, wrong types — 800 give the same result or raise the same error; the others are the blank member and the short payload below, and a `NoMethodError` message for an `Integer` given as hex.
+
 - **Binary codecs build and read binary Strings instead of Arrays of Integers.** `MixinBot::Transaction::Encoder`/`Decoder`, `MixinBot::Nfo` and `MixinBot::Invoice` collected every byte as an `Integer` in an `Array` (one `pack('C*')` at the end) and decoded through `raw.bytes` plus `Array#shift(n)` — a memmove of the unconsumed tail per field. They now append to one ASCII-8BIT String buffer (`MixinBot.utils.pack_*` + `<<`) and read through the new `MixinBot::Utils::Cursor` (`byteslice`/`getbyte`). Wire bytes and decoded values are unchanged: pinned against fixtures captured from the previous codec (`test/fixtures/transactions/golden_encodes.json`) and the existing NFO / invoice goldens. Allocations and wall time per call, Ruby 4.0.10 on x86_64 Linux, median of 3 interleaved runs each the minimum of 5 × 10 000 calls (`bundle exec ruby benchmark/binary_codec.rb [path/to/old/lib]`):
 
   | | before | after |
@@ -65,6 +80,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `benchmark/curve_math.rb` — the benchmark behind the first table.
 
+- `benchmark/binary_codec.rb` has an Address section — the benchmark behind the address table above.
+
 - **`MixinBot.utils.pack_uint16` / `pack_uint32` / `pack_uint64` / `pack_int`** — the `encode_uint16/32/64` and `encode_int` layouts as binary Strings (big-endian; `pack_int` is minimal, no leading zero bytes), ready to append with `<<`.
 - **`MixinBot.utils.unpack_uint16` / `unpack_uint32` / `unpack_uint64` / `unpack_int`** — the same layouts read from a binary String.
 - **`MixinBot::Utils::Cursor`** — forward-only reader over a binary String: `read`, `read_uint8/16/32/64`, `read_int`, `peek`, `size`, `empty?`, `pos`. Every reader except `peek` raises `MixinBot::ArgumentError` when the input is cut short, and leaves the cursor where it was.
@@ -73,6 +90,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `benchmark/binary_codec.rb` — the codec benchmark behind the table above.
 
 ### Fixed
+
+- **`MixinBot::MixAddress` wrote an address whose member count no member list matched for a blank UUID member.** `MixAddress.new(members: ['', uuid], threshold: 1)` returned an address for two members with one member's bytes in it. It raises `MixinBot::ArgumentError` (`invalid member: blank UUID`) now.
+- **`MixinBot::MixAddress.new(payload:)` with a payload shorter than its three header bytes** raised `NoMethodError`; it raises the `invalid address, …` `MixinBot::ArgumentError` the code has for it.
 
 - **Decoding a raw transaction with deposit or mint inputs raised `NoMethodError`** (`Array#unpack1`: the old cursor returned an Array where the decoder expected a String). Those inputs now decode.
 - **`MixinBot.utils.encode_int` never returned on a negative Integer** (it looped until the process ran out of memory). It now raises `MixinBot::ArgumentError`.

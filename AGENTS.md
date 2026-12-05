@@ -27,7 +27,7 @@ lib/mixin_bot/
   cli.rb + cli/*.rb     # mixinbot CLI (Thor)
   configuration.rb      # Credentials and hosts
   transaction/          # Raw transaction encode/decode
-  utils.rb + utils/*.rb # Crypto (curve math through libsodium), binary codecs (pack_*, Cursor), key decoding
+  utils.rb + utils/*.rb # Crypto (curve math through libsodium), binary codecs (pack_*, Cursor, Base58), key decoding
 lib/mvm/                # MVM helpers (excluded from default rake test)
 bin/mixinbot            # CLI entrypoint
 test/                   # Minitest + WebMock (offline by default)
@@ -51,6 +51,7 @@ docs/agent/             # LLM-oriented CLI and cookbook docs
 - **MVM tests**: excluded from `rake test`; run separately if needed
 - **Binary codecs** (transactions, NFO memos, invoices): build payloads in one ASCII-8BIT String (`MixinBot.utils.pack_uint16/32/64`, `pack_int` + `<<`) and read them with `MixinBot::Utils::Cursor`. Do not reintroduce Integer-array carriers; the Array-based `encode_uint*` / `encode_int` / `decode_*` helpers stay only for backward compatibility
 - **Curve arithmetic**: go through `MixinBot.utils.ed25519_keypair` / `ed25519_sign` / `ed25519_pk_to_curve25519` / `x25519` (libsodium, bound in `lib/mixin_bot/utils/sodium.rb`). Do not call `JOSE::JWA::Ed25519`, `JOSE::JWA::X25519` or `JOSE::JWA::Edwards25519Point` for keys, signatures or scalar multiplication: pure Ruby, about 6 ms and 44 000 objects per scalar multiplication. They remain only as the fallback inside `utils/crypto.rb`, for the points libsodium refuses
+- **Addresses**: `MIX` / `XIN` addresses are Base58 through `MixinBot::Utils::Base58` (bitcoin alphabet, same output as the base58 gem, which is much slower). Pass binary Strings: it rejects other encodings as the gem does
 - **Lint**: RuboCop via `rake` (runs after tests in default task)
 
 ## CLI boundaries
@@ -70,6 +71,8 @@ See [docs/agent/cli.md](docs/agent/cli.md).
 ## Error types
 
 Custom errors in `lib/mixin_bot/errors.rb`: `ResponseError`, `UnauthorizedError`, `InsufficientBalanceError`, `UtxoInsufficientError`, `PinError`, `NotFoundError`, etc.
+
+`MixinBot::ArgumentError` subclasses `StandardError`, not Ruby's `ArgumentError`: inside `module MixinBot` a bare `raise ArgumentError` raises it. Write `::ArgumentError` when Ruby's class is meant — `MixinBot::Utils::Base58` does, so that a `rescue ArgumentError` around address parsing keeps catching what the base58 gem raised.
 
 CLI maps these to structured error kinds (`auth`, `api_error`, `not_found`, …) when `--output json`.
 

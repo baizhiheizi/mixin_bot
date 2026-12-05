@@ -2,10 +2,12 @@
 
 require_relative 'utils/address'
 require_relative 'utils/amount'
+require_relative 'utils/base58'
 require_relative 'utils/crypto'
 require_relative 'utils/cursor'
 require_relative 'utils/decoder'
 require_relative 'utils/encoder'
+require_relative 'utils/options'
 require_relative 'utils/sodium'
 
 module MixinBot
@@ -21,6 +23,8 @@ module MixinBot
   #   - Ghost key derivation
   #   - Address validation
   #
+  # [MixinBot::Utils::Base58] Base58 of the bitcoin alphabet, as Mixin addresses use
+  #   - Leading zero bytes become leading +1+s, and back
   #
   # [MixinBot::Utils::Crypto] Cryptographic operations
   #   - JWT token generation
