@@ -3,17 +3,31 @@
 module MixinBot
   module Utils
     module Decoder
+      RSA_HEADER = '-----BEGIN RSA PRIVATE KEY-----'
+
       def decode_key(key)
         return if key.blank?
 
-        if key.match?(/\A\h{64,}\z/i)
-          [key].pack('H*')
-        elsif key.match?(/\A-----BEGIN RSA PRIVATE KEY-----/)
-          key.gsub('\\r\\n', "\n").gsub("\r\n", "\n")
-        elsif key.match?(/\A\d{6}\z/) || (key.size % 32).zero?
+        # Sniff text formats against whitespace-free copies so keys copied out
+        # of hand-crafted keystores (stray spaces, wrapped lines, trailing
+        # newlines) still decode; the raw-binary pass-through must keep
+        # checking the original string, since removing whitespace could
+        # change its size.
+        stripped = key.strip
+        compact = key.gsub(/\s+/, '')
+
+        if compact.match?(/\A\h{64,}\z/i)
+          [compact].pack('H*')
+        elsif stripped.start_with?(RSA_HEADER)
+          stripped.gsub('\\r\\n', "\n").gsub("\r\n", "\n")
+        elsif stripped.include?(RSA_HEADER)
+          raise ArgumentError, "text before the #{RSA_HEADER} header"
+        elsif compact.match?(/\A\d{6}\z/)
+          compact
+        elsif (key.size % 32).zero?
           key
         else
-          Base64.urlsafe_decode64 key.gsub(/\s+/, '')
+          Base64.urlsafe_decode64 compact
         end
       end
 
