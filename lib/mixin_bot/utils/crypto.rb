@@ -124,10 +124,11 @@ module MixinBot
       #   puts "Public: #{keys[:public_key]}"
       #
       def generate_ed25519_key
-        ed25519_key = JOSE::JWA::Ed25519.keypair
+        public_key, signing_key = ed25519_keypair
+
         {
-          private_key: Base64.urlsafe_encode64(ed25519_key[1], padding: false),
-          public_key: Base64.urlsafe_encode64(ed25519_key[0], padding: false)
+          private_key: Base64.urlsafe_encode64(signing_key, padding: false),
+          public_key: Base64.urlsafe_encode64(public_key, padding: false)
         }
       end
 
@@ -152,6 +153,55 @@ module MixinBot
       end
 
       ##
+      # Derives the Ed25519 public key of a 32-byte seed.
+      #
+      # Used internally for configuration and ghost key generation.
+      #
+      # @param seed [String] 32-byte seed; omitted for a random one
+      # @return [Array(String, String)] public key and 64-byte signing key (seed + public key)
+      # @raise [ArgumentError] if +seed+ is given and not 32 bytes
+      #
+      def ed25519_keypair(seed = nil)
+        seed ||= SecureRandom.random_bytes(32)
+        Sodium.ed25519_keypair(seed) || JOSE::JWA::Ed25519.keypair(seed)
+      end
+
+      ##
+      # Signs a message with a 64-byte Ed25519 signing key.
+      #
+      # @param message [String] the message
+      # @param signing_key [String] 64-byte signing key
+      # @return [String] 64-byte signature
+      # @raise [ArgumentError] if +signing_key+ is not 64 bytes
+      #
+      def ed25519_sign(message, signing_key)
+        Sodium.ed25519_sign(message, signing_key) || JOSE::JWA::Ed25519.sign(message, signing_key)
+      end
+
+      ##
+      # The Curve25519 public key of an Ed25519 public key.
+      #
+      # @param public_key [String] 32-byte Ed25519 public key
+      # @return [String] 32-byte Curve25519 public key
+      # @raise [ArgumentError] if +public_key+ is not a valid point
+      #
+      def ed25519_pk_to_curve25519(public_key)
+        Sodium.ed25519_pk_to_curve25519(public_key) || JOSE::JWA::Ed25519.pk_to_curve25519(public_key)
+      end
+
+      ##
+      # Curve25519 shared secret (X25519).
+      #
+      # @param scalar [String] 32-byte Curve25519 private key
+      # @param point [String] 32-byte Curve25519 public key
+      # @return [String] 32-byte shared secret
+      # @raise [ArgumentError] if either argument is not 32 bytes
+      #
+      def x25519(scalar, point)
+        Sodium.x25519(scalar, point) || JOSE::JWA::X25519.shared_secret(point, scalar)
+      end
+
+      ##
       # Derives a public key from a private key.
       #
       # Used internally for cryptographic operations.
@@ -160,7 +210,7 @@ module MixinBot
       # @return [String] the derived public key
       #
       def shared_public_key(key)
-        (JOSE::JWA::Edwards25519Point.stdbase * scalar_from_bytes(key[...64]).x.to_i).encode
+        ed25519_base_mult scalar_from_bytes(key[...64]).x.to_i
       end
 
       ##
@@ -191,15 +241,15 @@ module MixinBot
 
         z_scalar = scalar_from_bytes msg_digest[...64]
 
-        r_point = JOSE::JWA::Edwards25519Point.stdbase * z_scalar.x.to_i
+        r_point = ed25519_base_mult z_scalar.x.to_i
 
-        hram_digest = Digest::SHA512.digest(r_point.encode + pub + msg)
+        hram_digest = Digest::SHA512.digest(r_point + pub + msg)
 
         x_scalar = scalar_from_bytes hram_digest[...64]
 
         s_scalar = (x_scalar * y_scalar) + z_scalar
 
-        r_point.encode + s_scalar.to_bytes(32).ljust(32, "\x00")
+        r_point + s_scalar.to_bytes(32).ljust(32, "\x00")
       end
 
       def generate_unique_uuid(uuid1, uuid2)
@@ -391,9 +441,15 @@ module MixinBot
       end
 
       def multiply_keys(public_key:, private_key:)
-        public_point = JOSE::JWA::Edwards25519Point.stdbase.decode public_key
-        private_scalar = scalar_from_bytes private_key
-        (public_point * private_scalar.x.to_i).encode
+        scalar = scalar_from_bytes(private_key).x.to_i if Sodium.ed25519_point?(public_key)
+
+        if scalar && (product = Sodium.ed25519_point_mult(public_key, scalar))
+          return product
+        end
+
+        # Not a point libsodium multiplies: JOSE raises for an invalid one and
+        # multiplies a low-order point itself.
+        (JOSE::JWA::Edwards25519Point.stdbase.decode(public_key) * scalar_from_bytes(private_key).x.to_i).encode
       end
 
       def derive_ghost_public_key(private_key, view_key, spend_key, index)
@@ -401,10 +457,14 @@ module MixinBot
 
         x = hash_scalar mult_value, index
 
-        p1 = JOSE::JWA::Edwards25519Point.stdbase.decode spend_key
-        p2 = JOSE::JWA::Edwards25519Point.stdbase * scalar_from_bytes(x).x.to_i
+        p2 = ed25519_base_mult scalar_from_bytes(x).x.to_i
 
-        (p1 + p2).encode
+        # Not a point libsodium adds to: JOSE decodes and adds it as before.
+        Sodium.ed25519_add(spend_key, p2) || begin
+          base = JOSE::JWA::Edwards25519Point.stdbase
+          point = base.decode(spend_key) + (base * scalar_from_bytes(x).x.to_i)
+          point.encode
+        end
       end
 
       def derive_ghost_private_key(public_key, view_key, spend_key, index)
@@ -416,6 +476,13 @@ module MixinBot
         y_scalar = scalar_from_bytes spend_key
 
         (x_scalar + y_scalar).to_bytes(32)
+      end
+
+      private
+
+      # scalar * B as a compressed point
+      def ed25519_base_mult(scalar)
+        Sodium.ed25519_base_mult(scalar) || (JOSE::JWA::Edwards25519Point.stdbase * scalar).encode
       end
     end
   end

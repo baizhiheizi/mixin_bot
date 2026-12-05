@@ -62,13 +62,13 @@ module MixinBot
     #   uuid = MixinBot::UUID.new(raw: binary_string)
     #
     def initialize(**args)
-      args = args.with_indifferent_access
+      args = MixinBot::Utils::Options.symbolize args
 
       @hex = args[:hex]
       @raw = args[:raw]
 
       raise MixinBot::InvalidUuidFormatError if raw.present? && raw.size != 16
-      raise MixinBot::InvalidUuidFormatError if hex.present? && hex.gsub('-', '').size != 32
+      raise MixinBot::InvalidUuidFormatError if hex.present? && hex.delete('-').size != 32
     end
 
     ##
@@ -85,7 +85,7 @@ module MixinBot
       if raw.present?
         raw
       elsif hex.present?
-        [hex.gsub('-', '')].pack('H*')
+        [hex.delete('-')].pack('H*')
       end
     end
 
@@ -102,19 +102,12 @@ module MixinBot
     def unpacked
       _hex =
         if hex.present?
-          hex.gsub('-', '')
+          hex.delete('-')
         elsif raw.present?
-          _hex = raw.unpack1('H*')
+          raw.unpack1('H*')
         end
 
-      format(
-        '%<first>s-%<second>s-%<third>s-%<forth>s-%<fifth>s',
-        first: _hex[0..7],
-        second: _hex[8..11],
-        third: _hex[12..15],
-        forth: _hex[16..19],
-        fifth: _hex[20..]
-      )
+      "#{_hex[0, 8]}-#{_hex[8, 4]}-#{_hex[12, 4]}-#{_hex[16, 4]}-#{_hex[20..]}"
     end
   end
 end

@@ -248,6 +248,10 @@ module MixinBot
         [results, failures]
       end
 
+      # Builds the payload in one binary String buffer:
+      # version 1, the session count as a little-endian uint16, the sender's
+      # Curve25519 public key, one (session id, iv, encrypted key) triple per
+      # session, then the GCM nonce, ciphertext and tag. Returns it base64url-encoded.
       def encrypt_message(data, sessions = [], sk: nil, pk: nil) # rubocop:disable Naming/MethodParameterName
         raise ArgumentError, 'Wrong sessions format!' unless sessions.all?(&->(s) { s.key?('session_id') && s.key?('public_key') })
 
@@ -262,58 +266,61 @@ module MixinBot
         encrypter.auth_data = ''
         ciphertext = encrypter.update(Base64.urlsafe_decode64(data)) + encrypter.final + encrypter.auth_tag
 
-        bytes = [1]
-        bytes.concat([sessions.size].pack('v*').bytes)
-        bytes.concat(JOSE::JWA::Ed25519.pk_to_curve25519(pk).bytes)
+        bytes = [1, sessions.size].pack('Cv')
+        bytes << MixinBot.utils.ed25519_pk_to_curve25519(pk)
 
         sessions.each do |session|
-          aes_key = JOSE::JWA::X25519.shared_secret(
-            Base64.urlsafe_decode64(session['public_key']),
-            JOSE::JWA::Ed25519.secret_to_curve25519(sk)
-          )
+          session_key = Base64.urlsafe_decode64(session['public_key'])
+          aes_key = MixinBot.utils.x25519(JOSE::JWA::Ed25519.secret_to_curve25519(sk), session_key)
 
           padding = 16 - (key.size % 16)
-          padtext = ([padding] * padding).pack('C*')
+          padtext = padding.chr * padding
 
           encrypter = OpenSSL::Cipher.new('AES-256-CBC').encrypt
           encrypter.key = aes_key
           iv = encrypter.random_iv
           encrypter.iv = iv
 
-          bytes.concat((MixinBot::UUID.new(hex: session['session_id']).packed + iv).bytes)
-          bytes.concat(encrypter.update(key + padtext).bytes)
+          bytes << MixinBot::UUID.new(hex: session['session_id']).packed
+          bytes << iv
+          bytes << encrypter.update(key + padtext)
         end
 
-        bytes.concat(nounce.bytes)
-        bytes.concat(ciphertext.bytes)
+        bytes << nounce
+        bytes << ciphertext
 
-        Base64.urlsafe_encode64 bytes.pack('C*'), padding: false
+        Base64.urlsafe_encode64 bytes, padding: false
       end
 
+      # Reads a payload built by {#encrypt_message}. Returns '' when the
+      # payload is too short for one session, or no complete session slot
+      # carries +si+: a slot the payload cuts in two is skipped. A payload
+      # cut short after that slot raises +ArgumentError+ (inside the nonce)
+      # or +OpenSSL::CipherError+ (the authentication tag does not verify),
+      # as a damaged one does.
       def decrypt_message(data, sk: nil, si: nil) # rubocop:disable Naming/MethodParameterName
-        bytes = Base64.urlsafe_decode64(data).bytes
+        bytes = Base64.urlsafe_decode64 data
 
         si ||= config.session_id
         sk ||= config.session_private_key[0...32]
 
         size = 16 + 48
-        return '' if bytes.size < 1 + 2 + 32 + size + 12
+        return '' if bytes.bytesize < 1 + 2 + 32 + size + 12
 
-        session_length = bytes[1...3].pack('v*').unpack1('C*')
+        session_length = bytes.unpack1('v', offset: 1)
         prefix_size = 35 + (session_length * size)
 
-        i = 35
         key = ''
-        while i < prefix_size
-          uuid = MixinBot::UUID.new(raw: bytes[i...(i + 16)].pack('C*')).unpacked
+        offset = 35
+        while offset + size <= bytes.bytesize && offset < prefix_size
+          uuid = MixinBot::UUID.new(raw: bytes.byteslice(offset, 16)).unpacked
           if uuid == si
-            pub = bytes[3...35]
-            aes_key = JOSE::JWA::X25519.shared_secret(
-              pub.pack('C*'),
-              JOSE::JWA::Ed25519.secret_to_curve25519(sk)
+            aes_key = MixinBot.utils.x25519(
+              JOSE::JWA::Ed25519.secret_to_curve25519(sk),
+              bytes.byteslice(3, 32)
             )
-            iv = bytes[(i + 16)...(i + 16 + 16)].pack('C*')
-            encrypted_key = bytes[(i + 16 + 16)...(i + size)].pack('C*')
+            iv = bytes.byteslice(offset + 16, 16)
+            encrypted_key = bytes.byteslice(offset + 32, 32)
 
             decrypter = OpenSSL::Cipher.new('AES-256-CBC').decrypt
             decrypter.iv = iv
@@ -322,16 +329,16 @@ module MixinBot
             key = cipher[...16]
             break
           end
-          i += size
+          offset += size
         end
 
         return '' unless key.size == 16
 
         decrypter = OpenSSL::Cipher.new('AES-128-GCM').decrypt
         decrypter.key = key
-        decrypter.iv = bytes[prefix_size...(prefix_size + 12)].pack('C*')
-        decrypter.auth_tag = bytes.last(16).pack('C*')
-        decrypted = decrypter.update(bytes[(prefix_size + 12)...-16].pack('C*'))
+        decrypter.iv = bytes[prefix_size...(prefix_size + 12)] || ''
+        decrypter.auth_tag = bytes.slice(-16, 16)
+        decrypted = decrypter.update(bytes[(prefix_size + 12)...-16] || '')
         decrypter.final
 
         Base64.urlsafe_encode64 decrypted

@@ -44,6 +44,9 @@ NFO_MTG = %w[4b188942-9fb0-4b99-b4be-e741a06d1ebf dd655520-c919-4349-822f-af92fa
 NFO_THRESHOLD = 5
 
 WebMock.enable!
+# The offline stub below replaces #sign_safe_transaction; the real one stays
+# reachable for the tests of it.
+SIGN_SAFE_TRANSACTION = MixinBot::API::Transaction.instance_method(:sign_safe_transaction)
 if ENV['LIVE'].to_s == '1'
   WebMock.allow_net_connect!
   MixinBot.configure do

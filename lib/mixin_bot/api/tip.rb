@@ -35,7 +35,7 @@ module MixinBot
 
         msg = Digest::SHA256.digest(msg) unless action == 'TIP:VERIFY:'
 
-        signature = JOSE::JWA::Ed25519.sign msg, pin_key
+        signature = MixinBot.utils.ed25519_sign msg, pin_key
 
         encrypt_pin signature
       end

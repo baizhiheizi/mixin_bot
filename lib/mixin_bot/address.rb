@@ -19,7 +19,7 @@ module MixinBot
     end
 
     def initialize(**args)
-      args = args.with_indifferent_access
+      args = MixinBot::Utils::Options.symbolize args
 
       if args[:address]
         @address = args[:address]
@@ -64,7 +64,7 @@ module MixinBot
 
     def request_or_generate_ghost_keys(output_index = 0, api: MixinBot.api)
       if xin_members.present?
-        key = JOSE::JWA::Ed25519.keypair
+        key = MixinBot.utils.ed25519_keypair
         gk = { 'mask' => key[0].unpack1('H*'), 'keys' => [] }
         xin_members.each do |member|
           payload = MixinBot.utils.parse_main_address(member)
@@ -99,30 +99,32 @@ module MixinBot
         raise ArgumentError, "invalid threshold: #{threshold}"
       end
 
-      prefix =
-        [version].pack('C*') +
-        [threshold].pack('C*') +
-        [uuid_members.length + xin_members.length].pack('C*')
-      msg =
-        uuid_members&.map(&->(member) { MixinBot::UUID.new(hex: member).packed })&.join.to_s +
-        xin_members&.map(&->(member) { MainAddress.new(address: member).public_key })&.join.to_s
+      payload = [version, threshold, member_count].pack('C*')
+      uuid_members.each do |member|
+        packed = MixinBot::UUID.new(hex: member).packed
+        # a blank member would leave the payload short of what its count says
+        raise ArgumentError, 'invalid member: blank UUID' unless packed
 
-      self.payload = prefix + msg
+        payload << packed
+      end
+      xin_members.each { |member| payload << MainAddress.new(address: member).public_key }
+      self.payload = payload
 
       checksum = SHA3::Digest::SHA3_256.digest(MIX_ADDRESS_PREFIX + payload)
-      data = payload + checksum[0...4]
-      data = Base58.binary_to_base58 data, :bitcoin
+      data = MixinBot::Utils::Base58.encode(payload + checksum[0...4])
       self.address = "#{MIX_ADDRESS_PREFIX}#{data}"
 
       address
     end
 
+    # Fills {#version}, {#threshold} and the member lists from {#address} or
+    # {#payload}. Everything after the three header bytes is either
+    # {#members_count} UUID members or XIN members of 64 bytes each.
     def decode
       if address.present?
         raise ArgumentError, 'invalid address' unless address&.start_with? MIX_ADDRESS_PREFIX
 
-        data = address[MIX_ADDRESS_PREFIX.length..]
-        data = Base58.base58_to_binary data, :bitcoin
+        data = MixinBot::Utils::Base58.decode(address[MIX_ADDRESS_PREFIX.length..])
         raise ArgumentError, 'invalid address, length invalid' if data.length < 3 + 16 + 4
 
         self.payload = data[...-4]
@@ -130,27 +132,31 @@ module MixinBot
         raise ArgumentError, 'invalid address, checksum invalid' unless checksum == data[-4..]
       else
         checksum = SHA3::Digest::SHA3_256.digest(MIX_ADDRESS_PREFIX + payload)[0...4]
-        data = payload + checksum
-        data = Base58.binary_to_base58 data, :bitcoin
+        data = MixinBot::Utils::Base58.encode(payload + checksum)
         self.address = "#{MIX_ADDRESS_PREFIX}#{data}"
       end
 
-      self.version = payload[0].ord
+      self.version = payload.getbyte(0)
       raise ArgumentError, 'invalid address, version invalid' unless version.is_a?(Integer)
 
-      self.threshold = payload[1].ord
+      self.threshold = payload.getbyte(1)
       raise ArgumentError, 'invalid address, threshold invalid' unless threshold.is_a?(Integer)
 
-      members_count = payload[2].ord
+      members_count = payload.getbyte(2)
       raise ArgumentError, 'invalid address, members count invalid' unless members_count.is_a?(Integer)
 
-      if payload[3...].length == members_count * UUID_ADDRESS_LENGTH
-        uuid_members = payload[3...].chars.each_slice(UUID_ADDRESS_LENGTH).map(&:join)
-        self.uuid_members = uuid_members.map(&->(member) { MixinBot::UUID.new(raw: member).unpacked })
+      members = payload[3..] || ''.b
+      if members.bytesize == members_count * UUID_ADDRESS_LENGTH
+        self.uuid_members = Array.new(members_count) do |index|
+          MixinBot::UUID.new(raw: members.byteslice(index * UUID_ADDRESS_LENGTH, UUID_ADDRESS_LENGTH)).unpacked
+        end
         self.xin_members = []
       else
-        xin_members = payload[3...].chars.each_slice(MAIN_ADDRESS_LENGTH).map(&:join)
-        self.xin_members = xin_members.map(&->(member) { MainAddress.new(public_key: member).address })
+        # as each_slice(64) did, a last member cut short by the payload is kept
+        xin_members = Array.new((members.bytesize + MAIN_ADDRESS_LENGTH - 1) / MAIN_ADDRESS_LENGTH) do |index|
+          MainAddress.new(public_key: members.byteslice(index * MAIN_ADDRESS_LENGTH, MAIN_ADDRESS_LENGTH)).address
+        end
+        self.xin_members = xin_members
         self.uuid_members = []
       end
     end
@@ -173,7 +179,7 @@ module MixinBot
       msg = MAIN_ADDRESS_PREFIX + public_key
       checksum = SHA3::Digest::SHA3_256.digest msg
       data = public_key + checksum[0...4]
-      base58 = Base58.binary_to_base58 data, :bitcoin
+      base58 = MixinBot::Utils::Base58.encode data
       self.address = "#{MAIN_ADDRESS_PREFIX}#{base58}"
 
       address
@@ -182,8 +188,7 @@ module MixinBot
     def decode
       raise ArgumentError, 'invalid address' unless address.start_with? MAIN_ADDRESS_PREFIX
 
-      data = address[MAIN_ADDRESS_PREFIX.length..]
-      data = Base58.base58_to_binary data, :bitcoin
+      data = MixinBot::Utils::Base58.decode(address[MAIN_ADDRESS_PREFIX.length..])
 
       payload = data[...-4]
 
