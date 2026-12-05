@@ -95,7 +95,7 @@ xin = MixinBot::MainAddress.new(public_key: peer[0] + alice[0]).address
 xin_recipient = [{ members: [xin], threshold: 1, mix_address: MixinBot::MixAddress.new(members: [xin], threshold: 1).address }]
 
 spend_seed = seed('spend')
-views = [seed('view')]
+views = [MixinBot.utils.scalar_from_bytes(seed('view')).to_bytes(256)]
 raw = MixinBot::Transaction.new(
   version: 5, asset: ASSET, extra: '', references: [],
   inputs: [{ 'hash' => '11' * 32, 'index' => 0 }],

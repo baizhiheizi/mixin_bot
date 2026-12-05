@@ -125,6 +125,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Align Safe v5 with the official Mixin SDKs and Kernel: XIN masks and ghost keys derive from the same scalar, amounts stay exact through signing, and v5 withdrawals, deposits, mints, aggregate masks and transaction IDs use the Kernel wire format. The older transaction layouts remain available by version. Object storage uses the official recipient and its paid limit, subject to the Kernel's complete transaction size limit.
+- Preserve MIX member order, validate address layouts, write MIN invoice amounts with eight decimal places, and encode NFO token zero with an empty magnitude. Previously emitted noncanonical invoice amount strings still decode.
+- Encode PIN/TIP timestamps and iterators as separate little-endian uint64 fields. Validate encrypted-message framing and wrapped-key padding. `decrypt_message` now raises `MixinBot::ArgumentError` for a malformed envelope or a message addressed to another session instead of returning an empty string.
+- Verify a single Safe transaction with one HTTP POST. Reuse the transaction hash and input public key while signing, and perform fixed sender-key and padding preparation once per encrypted message.
+
 - **`MixinBot::MixAddress` wrote an address whose member count no member list matched for a blank UUID member.** `MixAddress.new(members: ['', uuid], threshold: 1)` returned an address for two members with one member's bytes in it. It raises `MixinBot::ArgumentError` (`invalid member: blank UUID`) now.
 - **`MixinBot::MixAddress.new(payload:)` with a payload shorter than its three header bytes** raised `NoMethodError`; it raises the `invalid address, …` `MixinBot::ArgumentError` the code has for it.
 

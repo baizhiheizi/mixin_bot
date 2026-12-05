@@ -7,8 +7,9 @@ module MixinBot
       OUTPUT_TYPE_SCRIPT = 0x00
       OUTPUT_TYPE_WITHDRAW_SUBMIT = 0xa1
       XIN_ASSET_ID = 'c94ac88f-4671-3976-b60a-09064f1811e8'
-      EXTRA_SIZE_STORAGE_CAPACITY = 1024 * 1024 * 4
-      EXTRA_STORAGE_PRICE_STEP = 0.0001
+      EXTRA_SIZE_STORAGE_CAPACITY = MixinBot::Transaction::SAFE_MAX_EXTRA_SIZE
+      EXTRA_STORAGE_PRICE_STEP = BigDecimal('0.0001')
+      EXTRA_SIZE_GENERAL_LIMIT = 256
 
       def create_safe_keys(*payload, access_token: nil)
         raise ArgumentError, 'payload should be an array' unless payload.is_a? Array
@@ -37,22 +38,7 @@ module MixinBot
           next if recipient[:mix_address].blank?
 
           if recipient[:members].all?(&->(m) { m.start_with? MixinBot::MAIN_ADDRESS_PREFIX })
-            key = MixinBot.utils.ed25519_keypair
-            gk = {
-              mask: key[0].unpack1('H*'),
-              keys: []
-            }
-            recipient[:members].each do |member|
-              payload = MixinBot.utils.parse_main_address member
-              spend_key = payload[0...32]
-              view_key = payload[-32..]
-
-              ghost_public_key = MixinBot.utils.derive_ghost_public_key(key[1], view_key, spend_key, index)
-
-              gk[:keys] << ghost_public_key.unpack1('H*')
-            end
-
-            ghost_keys[index] = gk.with_indifferent_access
+            ghost_keys[index] = MixinBot.utils.generate_xin_ghost_keys(recipient[:members], index).with_indifferent_access
 
           elsif recipient[:members].none?(&->(m) { m.start_with? MixinBot::MAIN_ADDRESS_PREFIX })
             uuid_recipients.push(
@@ -110,6 +96,11 @@ module MixinBot
         raise ArgumentError, 'utxos too many' if utxos.size > 256
 
         recipients = receivers.map do |receiver|
+          if receiver[:destination].present?
+            next { destination: receiver[:destination], tag: receiver[:tag].to_s,
+                   amount: MixinBot.utils.safe_amount(receiver[:amount]) }.with_indifferent_access
+          end
+
           MixinBot.utils.build_safe_recipient(
             members: receiver[:members],
             threshold: receiver[:threshold],
@@ -117,16 +108,21 @@ module MixinBot
           ).with_indifferent_access
         end
 
-        inputs_sum = utxos.sum(&->(utxo) { utxo['amount'].to_d })
-        outputs_sum = recipients.sum(&->(recipient) { recipient['amount'].to_d })
+        inputs_sum = utxos.sum { |utxo| MixinBot.utils.safe_amount_units(utxo['amount']) }
+        outputs_sum = recipients.sum { |recipient| MixinBot.utils.safe_amount_units(recipient['amount']) }
         change = inputs_sum - outputs_sum
-        raise InsufficientBalanceError, "inputs sum #{inputs_sum} < outputs sum #{outputs_sum}" if change.negative?
+        if change.negative?
+          inputs_amount = MixinBot.utils.format_safe_amount(inputs_sum)
+          outputs_amount = MixinBot.utils.format_safe_amount(outputs_sum)
+          raise InsufficientBalanceError, "inputs sum #{inputs_amount} < outputs sum #{outputs_amount}"
+        end
 
         if change.positive?
+          change_receiver = kwargs[:change_receiver]&.with_indifferent_access
           recipients << MixinBot.utils.build_safe_recipient(
-            members: utxos.first['receivers'],
-            threshold: utxos.first['receivers_threshold'],
-            amount: change
+            members: change_receiver ? change_receiver[:members] : utxos.first['receivers'],
+            threshold: change_receiver ? change_receiver[:threshold] : utxos.first['receivers_threshold'],
+            amount: MixinBot.utils.format_safe_amount(change)
           ).with_indifferent_access
         end
         raise ArgumentError, 'recipients too many' if recipients.size > 256
@@ -142,6 +138,20 @@ module MixinBot
         end
 
         asset = mixin_asset_for.call(utxos[0])
+        extra = (kwargs[:extra] || '').to_s
+        if extra.bytesize > EXTRA_SIZE_GENERAL_LIMIT
+          storage = recipients.select do |recipient|
+            recipient[:threshold] == 64 && recipient[:members]&.one? && recipient[:members].first.start_with?(MAIN_ADDRESS_PREFIX)
+          end
+          storage_amount = storage.map { |recipient| recipient[:amount].to_d }.max
+          unless storage_amount && asset == SHA3::Digest::SHA3_256.hexdigest(XIN_ASSET_ID)
+            raise ArgumentError, "extra exceeds general transaction limit (#{EXTRA_SIZE_GENERAL_LIMIT} bytes)"
+          end
+
+          paid_limit = (storage_amount / EXTRA_STORAGE_PRICE_STEP).floor * 1024
+          raise ArgumentError, 'extra exceeds paid storage capacity' if extra.bytesize > [paid_limit, EXTRA_SIZE_STORAGE_CAPACITY].min
+        end
+
         inputs = []
         utxos.each do |utxo|
           raise ArgumentError, 'utxo asset not match' unless mixin_asset_for.call(utxo) == asset
@@ -152,7 +162,7 @@ module MixinBot
           }
         end
 
-        ghosts = generate_safe_keys(recipients)
+        ghosts = kwargs[:ghosts] || generate_safe_keys(recipients)
 
         outputs = []
         recipients.each_with_index do |recipient, index|
@@ -166,11 +176,14 @@ module MixinBot
                          }
                        }
                      else
+                       ghost = ghosts[index]&.with_indifferent_access
+                       raise InvalidTransactionFormatError, "missing ghost keys for output #{index}" unless ghost
+
                        {
                          type: OUTPUT_TYPE_SCRIPT,
                          amount: recipient['amount'],
-                         keys: ghosts[index]['keys'],
-                         mask: ghosts[index]['mask'],
+                         keys: ghost['keys'],
+                         mask: ghost['mask'],
                          script: build_threshold_script(recipient['threshold'])
                        }
                      end
@@ -181,7 +194,7 @@ module MixinBot
           asset:,
           inputs:,
           outputs:,
-          extra: kwargs[:extra] || '',
+          extra:,
           references: kwargs[:references] || []
         }
       end
@@ -191,8 +204,6 @@ module MixinBot
           r = r.with_indifferent_access
           { request_id: r[:request_id], raw: r[:raw] }
         end
-        create_safe_transaction_request(requests.first[:request_id], requests.first[:raw]) if requests.one?
-
         path = '/safe/transaction/requests'
         client.post path, *requests
       end
@@ -276,26 +287,39 @@ module MixinBot
         end
 
         raw = kwargs[:raw]
-        tx = MixinBot.utils.decode_raw_transaction raw
+        transaction = MixinBot::Transaction.new(hex: raw).decode
+        raise ArgumentError, 'expected an unsigned transaction' if transaction.signatures.present? || transaction.aggregated
+
+        encoder = MixinBot::Transaction::Encoder.new(transaction)
+        unless encoder.encode(compute_hash: false).hex.casecmp?(raw)
+          raise ArgumentError, 'transaction does not have canonical unsigned bytes'
+        end
+
         utxos = kwargs[:utxos]
         request = kwargs[:request]
         spend_key = MixinBot.utils.decode_key(kwargs[:spend_key]) || config.spend_key
         spend_key = Digest::SHA512.digest spend_key[...32]
 
-        msg = [raw].pack('H*')
+        msg = transaction.safe_wire? ? [transaction.hash].pack('H*') : Digest::Blake3.digest([raw].pack('H*'))
 
         y_scalar = JOSE::JWA::FieldElement.new(
           JOSE::JWA::X25519.clamp_scalar(spend_key[...32]).x,
           JOSE::JWA::Edwards25519Point::L
         )
 
-        tx[:signatures] = []
-        tx[:inputs].each_with_index do |input, index|
+        transaction.signatures = []
+        transaction.inputs.each_with_index do |input, index|
           utxo = utxos[index]
-          raise ArgumentError, 'utxo not match' unless input['hash'] == utxo['transaction_hash'] && input['index'] == utxo['output_index']
+          unless utxo && input['hash'] == utxo['transaction_hash'] && input['index'] == utxo['output_index']
+            raise ArgumentError, 'utxo not match'
+          end
 
-          view = [request['views'][index]].pack('H*')
+          view_hex = request['views']&.[](index)
+          raise ArgumentError, 'invalid transaction view scalar' unless view_hex.is_a?(String) && view_hex.match?(/\A\h{64}\z/)
+
+          view = [view_hex].pack('H*')
           x_scalar = MixinBot.utils.scalar_from_bytes(view)
+          raise ArgumentError, 'invalid transaction view scalar' unless view == x_scalar.to_bytes(256)
 
           t_scalar = x_scalar + y_scalar
           key = t_scalar.to_bytes(JOSE::JWA::Edwards25519Point::B)
@@ -304,14 +328,19 @@ module MixinBot
           key_index = utxo['keys'].index pub.unpack1('H*')
           raise ArgumentError, 'cannot find valid key' unless key_index.is_a? Integer
 
-          signature = MixinBot.utils.sign(msg, key:)
+          signature = MixinBot.utils.sign_transaction_hash(msg, key:, public_key: pub)
           signature = signature.unpack1('H*')
           sig = {}
           sig[key_index] = signature
-          tx[:signatures] << sig
+          transaction.signatures << sig
         end
 
-        MixinBot.utils.encode_raw_transaction tx
+        signature_bytes = encoder.signature_bytes
+        if transaction.safe_wire? && (raw.bytesize / 2) - 2 + signature_bytes.bytesize > transaction.max_extra_size
+          raise ArgumentError, 'signed transaction is too large'
+        end
+
+        raw[...-4].downcase + signature_bytes.unpack1('H*')
       end
 
       def build_object_transaction(extra, **)
@@ -321,10 +350,10 @@ module MixinBot
         # calculate fee base on extra length
         amount = EXTRA_STORAGE_PRICE_STEP * ((extra.bytesize / 1024) + 1)
 
-        # burning address
+        # Kernel storage recipient
         receivers = [
           {
-            members: [MixinBot.utils.burning_address],
+            members: [MixinBot::MainAddress::STORAGE_ADDRESS],
             threshold: 64,
             amount:
           }

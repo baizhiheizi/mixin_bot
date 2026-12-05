@@ -44,13 +44,15 @@ module MixinBot
           { receivers:, index: 0, hint: out_hint },
           { receivers: senders, index: 1, hint: change_hint }
         )['data']
+        raise InvalidTransactionFormatError, 'missing multisig ghost keys' unless keys.is_a?(Array) && keys.size == 2
 
-        receivers_list = [
-          { members: receivers, threshold: 1, amount: amount.to_s, ghosts: [keys[0]] },
-          { members: senders, threshold:, amount: nil, ghosts: [keys[1]] }
-        ].compact
-
-        tx = build_safe_transaction(utxos: inputs, receivers: receivers_list, extra:)
+        tx = build_safe_transaction(
+          utxos: inputs,
+          receivers: [{ members: receivers, threshold: 1, amount: }],
+          change_receiver: { members: senders, threshold: },
+          ghosts: keys,
+          extra:
+        )
         MixinBot.utils.encode_raw_transaction(tx)
       end
     end

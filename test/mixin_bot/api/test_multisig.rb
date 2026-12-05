@@ -94,11 +94,7 @@ module MixinBot
         amount: '0.5',
         trace_id:
       )
-      # `create_multisig_raw_tx` derives two ghost-key recipients (output + change)
-      # and forwards them to `create_safe_keys` (POST /safe/keys).
-      # `build_safe_transaction` then adds a third change recipient and calls
-      # `create_safe_keys` again via `generate_safe_keys`, so the total is 2.
-      assert_requested(:post, 'https://api.mixin.one/safe/keys', times: 2)
+      assert_requested(:post, 'https://api.mixin.one/safe/keys', times: 1)
     end
 
     def test_create_multisig_raw_tx_returns_a_hex_string
@@ -133,6 +129,7 @@ module MixinBot
       assert_kind_of Hash, decoded
       assert decoded[:inputs].is_a?(Array)
       assert_equal SAMPLE_INPUTS.size, decoded[:inputs].size
+      assert_equal %w[0.5 0.5], decoded[:outputs].pluck('amount')
     end
 
     def test_create_multisig_raw_tx_propagates_extra_field
@@ -170,8 +167,6 @@ module MixinBot
     end
 
     def test_create_multisig_raw_tx_coerces_amount_string
-      # `create_multisig_raw_tx` calls `amount.to_s` to coerce numeric input,
-      # so the test can pass an Integer (e.g. `1`) without raising.
       trace_id = SecureRandom.uuid
       raw = MixinBot.api.create_multisig_raw_tx(
         _asset_id: ASSET_ID,
@@ -183,7 +178,7 @@ module MixinBot
         trace_id:
       )
       assert_kind_of String, raw
-      assert raw.length.positive?
+      assert_equal ['1'], MixinBot.utils.decode_raw_transaction(raw)[:outputs].pluck('amount')
     end
   end
 end

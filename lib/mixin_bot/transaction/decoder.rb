@@ -15,14 +15,21 @@ module MixinBot
       end
 
       def decode
-        raw = [@tx.hex].pack('H*')
-        @tx.hash = SHA3::Digest::SHA3_256.hexdigest raw
+        hex = @tx.hex
+        raise ArgumentError, 'invalid transaction hex' unless hex.is_a?(String) && hex.bytesize.even? && hex.match?(/\A\h*\z/)
+
+        raw = [hex].pack('H*')
         @buf = MixinBot::Utils::Cursor.new(raw)
 
         magic = @buf.read(2)
         raise ArgumentError, 'Not valid raw' unless magic == Transaction::MAGIC_BINARY
 
         @tx.version = @buf.read_uint16
+        supported_version = @tx.version.between?(Transaction::TX_VERSION, Transaction::SAFE_TX_VERSION)
+        raise ArgumentError, 'unsupported transaction version' unless supported_version
+        raise ArgumentError, 'transaction is too large' if @tx.safe_wire? && raw.bytesize > @tx.max_extra_size
+
+        @tx.hash = SHA3::Digest::SHA3_256.hexdigest(raw) unless @tx.safe_wire?
         @tx.asset = @buf.read(32).unpack1('H*')
 
         decode_inputs
@@ -30,13 +37,24 @@ module MixinBot
         decode_references if @tx.version >= Transaction::REFERENCES_TX_VERSION
 
         extra_size = @buf.read_uint32
+        raise ArgumentError, 'extra is too long' if @tx.safe_wire? && extra_size > @tx.max_extra_size
+
         @tx.extra = @buf.read(extra_size)
 
+        signature_offset = @buf.pos
         num = @buf.read_uint16
         if num == Transaction::MAX_ENCODE_INT
           decode_aggregated_signature
         elsif num.positive?
+          raise ArgumentError, 'too many signatures' if @tx.safe_wire? && num > Transaction::SAFE_SLICE_LIMIT
+
           decode_signatures num
+        end
+        if @tx.safe_wire?
+          raise ArgumentError, 'trailing transaction bytes' unless @buf.empty?
+
+          unsigned = num.zero? ? raw : raw.byteslice(0, signature_offset) << Transaction::NULL_BINARY
+          @tx.hash = Digest::Blake3.hexdigest(unsigned)
         end
 
         @tx
@@ -44,13 +62,28 @@ module MixinBot
 
       private
 
+      def read_count
+        count = @buf.read_uint16
+        raise ArgumentError, 'too many items' if @tx.safe_wire? && count > Transaction::SAFE_SLICE_LIMIT
+
+        count
+      end
+
+      def read_amount
+        size = @buf.read_uint16
+        raise ArgumentError, 'non-canonical transaction amount' if @tx.safe_wire? && size.positive? && @buf.peek(1) == "\0".b
+
+        @buf.read_int(size)
+      end
+
       def decode_inputs
-        inputs_size = @buf.read_uint16
+        inputs_size = read_count
         @tx.inputs = []
         inputs_size.times do
           input = {}
           input['hash'] = @buf.read(32).unpack1('H*')
           input['index'] = @buf.read_uint16
+          raise ArgumentError, 'invalid input index' if @tx.safe_wire? && input['index'] > Transaction::SAFE_INPUT_INDEX_LIMIT
 
           if @buf.peek(2) == Transaction::NULL_BINARY
             @buf.read(2)
@@ -86,15 +119,17 @@ module MixinBot
         deposit['chain'] = @buf.read(32).unpack1('H*')
 
         asset_size = @buf.read_uint16
-        deposit['asset'] = @buf.read(asset_size).unpack1('H*')
+        asset = @buf.read(asset_size)
+        deposit['asset'] = @tx.safe_wire? ? asset : asset.unpack1('H*')
 
         transaction_size = @buf.read_uint16
-        deposit['transaction'] = @buf.read(transaction_size).unpack1('H*')
+        transaction = @buf.read(transaction_size)
+        deposit['transaction'] = @tx.safe_wire? ? transaction : transaction.unpack1('H*')
 
         deposit['index'] = @buf.read_uint64
 
-        amount_size = @buf.read_uint16
-        deposit['amount'] = @buf.read_int(amount_size)
+        amount = read_amount
+        deposit['amount'] = @tx.safe_wire? ? MixinBot.utils.format_safe_amount(amount) : amount
 
         deposit
       end
@@ -105,30 +140,32 @@ module MixinBot
           @buf.read(2)
         else
           group_size = @buf.read_uint16
-          mint['group'] = @buf.read(group_size).unpack1('H*')
+          group = @buf.read(group_size)
+          mint['group'] = @tx.safe_wire? ? group : group.unpack1('H*')
         end
 
         mint['batch'] = @buf.read_uint64
-        _amount_size = @buf.read_uint16
-        mint['amount'] = @buf.read_int(_amount_size)
+        amount = read_amount
+        mint['amount'] = @tx.safe_wire? ? MixinBot.utils.format_safe_amount(amount) : amount
 
         mint
       end
 
       def decode_outputs
-        outputs_size = @buf.read_uint16
+        outputs_size = read_count
         @tx.outputs = []
         outputs_size.times do
           output = {}
 
-          @buf.read(1)
+          prefix = @buf.read_uint8
+          raise ArgumentError, 'invalid output prefix' if @tx.safe_wire? && !prefix.zero?
+
           output['type'] = @buf.read_uint8
 
-          amount_size = @buf.read_uint16
-          output['amount'] = format('%.8f', @buf.read_int(amount_size).to_f / 1e8).gsub(/\.?0+$/, '')
+          output['amount'] = MixinBot.utils.format_safe_amount(read_amount)
 
           output['keys'] = []
-          keys_size = @buf.read_uint16
+          keys_size = read_count
           keys_size.times do
             output['keys'].push @buf.read(32).unpack1('H*')
           end
@@ -152,6 +189,8 @@ module MixinBot
       end
 
       def decode_withdrawal
+        return { 'address' => @buf.read(@buf.read_uint16), 'tag' => @buf.read(@buf.read_uint16) } if @tx.safe_wire?
+
         withdrawal = {}
         withdrawal['chain'] = @buf.read(32).unpack1('H*')
 
@@ -176,7 +215,7 @@ module MixinBot
       end
 
       def decode_references
-        references_size = @buf.read_uint16
+        references_size = read_count
         @tx.references = []
 
         references_size.times do
@@ -192,9 +231,12 @@ module MixinBot
 
         @tx.aggregated['signature'] = @buf.read(64).unpack1('H*')
 
-        case @buf.read_uint8
+        mask_type = @buf.read_uint8
+        case mask_type
         when Transaction::AGGREGATED_SIGNATURE_ORDINAY_MASK.first
           masks_size = @buf.read_uint16
+          raise ArgumentError, 'invalid signer mask size' if @tx.safe_wire? && masks_size > ((Transaction::MAX_ENCODE_INT / 8) + 1)
+
           signers = []
           masks_size.times do |i|
             mask = @buf.read_uint8
@@ -206,12 +248,22 @@ module MixinBot
         when Transaction::AGGREGATED_SIGNATURE_SPARSE_MASK.first
           signers_size = @buf.read_uint16
           @tx.aggregated['signers'] = []
-          unless signers_size.zero?
-            signers_size.times do
-              @tx.aggregated['signers'].push @buf.read_uint16
-            end
+          signers_size.times do
+            @tx.aggregated['signers'].push @buf.read_uint16
           end
+        else
+          raise ArgumentError, 'invalid aggregated signature mask'
         end
+
+        raise ArgumentError, 'signers not sorted' unless @tx.aggregated['signers'].each_cons(2).all? { |a, b| a < b }
+
+        signers = @tx.aggregated['signers']
+        raise ArgumentError, 'too many aggregated signers' if signers.size > Transaction::MAX_ENCODE_INT
+
+        mask_bytes = signers.empty? ? 0 : (signers.last / 8) + 1
+        sparse = mask_type == Transaction::AGGREGATED_SIGNATURE_SPARSE_MASK.first
+        canonical = sparse == (mask_bytes > signers.size * 2) && (sparse || masks_size == mask_bytes)
+        raise ArgumentError, 'non-canonical aggregated signature mask' if @tx.safe_wire? && !canonical
       end
 
       def decode_signatures(num)
@@ -220,10 +272,14 @@ module MixinBot
           signature = {}
 
           keys_size = @buf.read_uint16
+          previous_index = -1
 
           keys_size.times do
             index = @buf.read_uint16
+            raise ArgumentError, 'signature indices must be sorted and unique' if @tx.safe_wire? && index <= previous_index
+
             signature[index] = @buf.read(64).unpack1('H*')
+            previous_index = index
           end
 
           @tx.signatures << signature

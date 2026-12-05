@@ -248,12 +248,21 @@ module MixinBot
         [results, failures]
       end
 
+      SESSION_SLOT_SIZE = 64
+      MESSAGE_HEADER_SIZE = 35
+      MESSAGE_NONCE_SIZE = 12
+      MESSAGE_TAG_SIZE = 16
+      WRAPPED_KEY_PADDING = ("\x10".b * 16).freeze
+
       # Builds the payload in one binary String buffer:
       # version 1, the session count as a little-endian uint16, the sender's
       # Curve25519 public key, one (session id, iv, encrypted key) triple per
       # session, then the GCM nonce, ciphertext and tag. Returns it base64url-encoded.
       def encrypt_message(data, sessions = [], sk: nil, pk: nil) # rubocop:disable Naming/MethodParameterName
-        raise ArgumentError, 'Wrong sessions format!' unless sessions.all?(&->(s) { s.key?('session_id') && s.key?('public_key') })
+        unless sessions.is_a?(Array) && sessions.size.between?(1, 65_535) &&
+               sessions.all? { |session| session.is_a?(Hash) && session.key?('session_id') && session.key?('public_key') }
+          raise ArgumentError, 'invalid encrypted message recipient sessions'
+        end
 
         sk ||= config.session_private_key[0...32]
         pk ||= config.session_private_key[32...]
@@ -268,22 +277,22 @@ module MixinBot
 
         bytes = [1, sessions.size].pack('Cv')
         bytes << MixinBot.utils.ed25519_pk_to_curve25519(pk)
+        curve_secret = JOSE::JWA::Ed25519.secret_to_curve25519(sk)
+        wrapped_key = key + WRAPPED_KEY_PADDING
 
         sessions.each do |session|
           session_key = Base64.urlsafe_decode64(session['public_key'])
-          aes_key = MixinBot.utils.x25519(JOSE::JWA::Ed25519.secret_to_curve25519(sk), session_key)
-
-          padding = 16 - (key.size % 16)
-          padtext = padding.chr * padding
+          aes_key = MixinBot.utils.message_shared_key(curve_secret, session_key)
 
           encrypter = OpenSSL::Cipher.new('AES-256-CBC').encrypt
+          encrypter.padding = 0
           encrypter.key = aes_key
           iv = encrypter.random_iv
           encrypter.iv = iv
 
-          bytes << MixinBot::UUID.new(hex: session['session_id']).packed
+          bytes << packed_message_session(session['session_id'])
           bytes << iv
-          bytes << encrypter.update(key + padtext)
+          bytes << encrypter.update(wrapped_key) << encrypter.final
         end
 
         bytes << nounce
@@ -292,56 +301,63 @@ module MixinBot
         Base64.urlsafe_encode64 bytes, padding: false
       end
 
-      # Reads a payload built by {#encrypt_message}. Returns '' when the
-      # payload is too short for one session, or no complete session slot
-      # carries +si+: a slot the payload cuts in two is skipped. A payload
-      # cut short after that slot raises +ArgumentError+ (inside the nonce)
-      # or +OpenSSL::CipherError+ (the authentication tag does not verify),
-      # as a damaged one does.
+      # Validates the framing before unwrapping the session key. The
+      # plaintext stays in the historically returned padded base64 format.
       def decrypt_message(data, sk: nil, si: nil) # rubocop:disable Naming/MethodParameterName
         bytes = Base64.urlsafe_decode64 data
 
         si ||= config.session_id
         sk ||= config.session_private_key[0...32]
 
-        size = 16 + 48
-        return '' if bytes.bytesize < 1 + 2 + 32 + size + 12
+        raise ArgumentError, 'invalid encrypted message header' if bytes.bytesize < MESSAGE_HEADER_SIZE || bytes.getbyte(0) != 1
 
         session_length = bytes.unpack1('v', offset: 1)
-        prefix_size = 35 + (session_length * size)
-
-        key = ''
-        offset = 35
-        while offset + size <= bytes.bytesize && offset < prefix_size
-          uuid = MixinBot::UUID.new(raw: bytes.byteslice(offset, 16)).unpacked
-          if uuid == si
-            aes_key = MixinBot.utils.x25519(
-              JOSE::JWA::Ed25519.secret_to_curve25519(sk),
-              bytes.byteslice(3, 32)
-            )
-            iv = bytes.byteslice(offset + 16, 16)
-            encrypted_key = bytes.byteslice(offset + 32, 32)
-
-            decrypter = OpenSSL::Cipher.new('AES-256-CBC').decrypt
-            decrypter.iv = iv
-            decrypter.key = aes_key
-            cipher = decrypter.update(encrypted_key)
-            key = cipher[...16]
-            break
-          end
-          offset += size
+        prefix_size = MESSAGE_HEADER_SIZE + (session_length * SESSION_SLOT_SIZE)
+        if session_length.zero? || bytes.bytesize < prefix_size + MESSAGE_NONCE_SIZE + MESSAGE_TAG_SIZE
+          raise ArgumentError, 'invalid encrypted message session count or length'
         end
 
-        return '' unless key.size == 16
+        session = packed_message_session(si)
+        offset = MESSAGE_HEADER_SIZE.step(prefix_size - SESSION_SLOT_SIZE, SESSION_SLOT_SIZE).find do |position|
+          bytes.byteslice(position, 16) == session
+        end
+        raise ArgumentError, 'encrypted message recipient not found' unless offset
+
+        decrypt_message_payload(bytes, offset, prefix_size, sk)
+      end
+
+      private
+
+      def packed_message_session(session_id)
+        unless session_id.is_a?(String) && session_id.match?(/\A(?:\h{32}|\h{8}-\h{4}-\h{4}-\h{4}-\h{12})\z/)
+          raise ArgumentError, 'invalid encrypted message session ID'
+        end
+
+        MixinBot::UUID.new(hex: session_id).packed
+      end
+
+      def decrypt_message_payload(bytes, offset, prefix_size, secret)
+        decrypter = OpenSSL::Cipher.new('AES-256-CBC').decrypt
+        decrypter.padding = 0
+        decrypter.key = MixinBot.utils.message_shared_key(
+          JOSE::JWA::Ed25519.secret_to_curve25519(secret), bytes.byteslice(3, 32)
+        )
+        decrypter.iv = bytes.byteslice(offset + 16, 16)
+        wrapped_key = decrypter.update(bytes.byteslice(offset + 32, 32)) + decrypter.final
+        padding_valid = OpenSSL.fixed_length_secure_compare(wrapped_key.byteslice(16, 16), WRAPPED_KEY_PADDING)
 
         decrypter = OpenSSL::Cipher.new('AES-128-GCM').decrypt
-        decrypter.key = key
-        decrypter.iv = bytes[prefix_size...(prefix_size + 12)] || ''
-        decrypter.auth_tag = bytes.slice(-16, 16)
-        decrypted = decrypter.update(bytes[(prefix_size + 12)...-16] || '')
-        decrypter.final
+        decrypter.key = wrapped_key.byteslice(0, 16)
+        decrypter.iv = bytes.byteslice(prefix_size, MESSAGE_NONCE_SIZE)
+        decrypter.auth_tag = bytes.byteslice(-MESSAGE_TAG_SIZE, MESSAGE_TAG_SIZE)
+        decrypter.auth_data = ''
+        ciphertext = bytes[(prefix_size + MESSAGE_NONCE_SIZE)...-MESSAGE_TAG_SIZE]
+        plaintext = decrypter.update(ciphertext) + decrypter.final
+        raise OpenSSL::Cipher::CipherError unless padding_valid
 
-        Base64.urlsafe_encode64 decrypted
+        Base64.urlsafe_encode64(plaintext)
+      rescue OpenSSL::Cipher::CipherError, OpenSSL::BNError
+        raise OpenSSL::Cipher::CipherError, 'invalid encrypted message ciphertext'
       end
     end
   end

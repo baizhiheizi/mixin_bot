@@ -184,7 +184,7 @@ module MixinBot
       assert_equal [USER_A, USER_B, USER_C].sort, parsed[:members].sort
     end
 
-    def test_safe_pay_url_member_order_does_not_affect_address
+    def test_safe_pay_url_preserves_mix_member_order
       url_a = MixinBot.api.safe_pay_url(
         members: [USER_A, USER_B],
         threshold: 2,
@@ -200,8 +200,7 @@ module MixinBot
         trace_id: FIXED_TRACE
       )
 
-      # Same members, threshold, trace_id → same URL.
-      assert_equal url_a, url_b
+      refute_equal url_a, url_b
     end
 
     # ===== Determinism =====================================================

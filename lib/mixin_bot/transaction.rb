@@ -9,6 +9,9 @@ module MixinBot
     TX_VERSION = 2
     MAX_ENCODE_INT = 0xFFFF
     MAX_EXTRA_SIZE = 512
+    SAFE_MAX_EXTRA_SIZE = 4 * 1024 * 1024
+    SAFE_SLICE_LIMIT = 256
+    SAFE_INPUT_INDEX_LIMIT = 1024
     NULL_BYTES = [0x00, 0x00].freeze
     AGGREGATED_SIGNATURE_PREFIX = 0xFF01
     AGGREGATED_SIGNATURE_ORDINAY_MASK = [0x00].freeze
@@ -38,6 +41,14 @@ module MixinBot
 
     def decode
       Decoder.new(self).decode
+    end
+
+    def safe_wire?
+      version == SAFE_TX_VERSION
+    end
+
+    def max_extra_size
+      safe_wire? ? SAFE_MAX_EXTRA_SIZE : MAX_EXTRA_SIZE
     end
 
     def to_h

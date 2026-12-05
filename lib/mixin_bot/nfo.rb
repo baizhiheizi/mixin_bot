@@ -42,7 +42,7 @@ module MixinBot
       bytes << MixinBot::UUID.new(hex: chain).packed
       bytes << [nm_class].pack('H*')
       bytes << MixinBot::UUID.new(hex: collection).packed
-      bytes << MixinBot.utils.pack_int(token)
+      bytes << token_bytes
 
       md5 = Digest::MD5.new
       md5.update bytes
@@ -79,21 +79,16 @@ module MixinBot
         bytes << MixinBot::UUID.new(hex: chain).packed
 
         class_bytes = [nm_class].pack('H*')
-        bytes << MixinBot.utils.pack_int(class_bytes.bytesize)
-        bytes << class_bytes
+        append_slice bytes, class_bytes
 
         collection_bytes = collection.split('-').pack('H* H* H* H* H*')
-        bytes << MixinBot.utils.pack_int(collection_bytes.bytesize)
-        bytes << collection_bytes
+        append_slice bytes, collection_bytes
 
-        token_bytes = MixinBot.utils.pack_int token
-        bytes << MixinBot.utils.pack_int(token_bytes.bytesize)
-        bytes << token_bytes
+        append_slice bytes, token_bytes
       end
 
       extra_bytes = [extra].pack('H*')
-      bytes << MixinBot.utils.pack_int(extra_bytes.bytesize)
-      bytes << extra_bytes
+      append_slice bytes, extra_bytes
 
       @raw = bytes
       @hex = raw.unpack1('H*')
@@ -101,6 +96,18 @@ module MixinBot
 
       self
     end
+
+    def token_bytes
+      token&.zero? ? ''.b : MixinBot.utils.pack_int(token)
+    end
+
+    def append_slice(buffer, bytes)
+      raise InvalidNfoFormatError, 'NFO slice exceeds 128 bytes' if bytes.bytesize > 128
+
+      buffer << bytes.bytesize << bytes
+    end
+
+    private :token_bytes, :append_slice
 
     def decode
       @raw =

@@ -117,8 +117,9 @@ module MixinBot
 
         raise ArgumentError, 'utxos or asset_id required' if utxos.blank? && asset_id.blank?
 
-        amount = kwargs[:amount]&.to_d
-        raise ArgumentError, 'amount required' if amount.blank?
+        raise ArgumentError, 'amount required' if kwargs[:amount].blank?
+
+        amount = MixinBot.utils.safe_amount(kwargs[:amount]).to_d
 
         members = [kwargs[:members]].flatten.compact
         raise ArgumentError, 'members required' if members.blank?
