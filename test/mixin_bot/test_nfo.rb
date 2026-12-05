@@ -93,5 +93,46 @@ module MixinBot
 
       assert nfo.extra == extra
     end
+
+    def test_mint_memo_round_trips_through_decode
+      nfo = MixinBot::Nfo.new(
+        collection: '4d6d5171-de60-4dfa-bbca-8072b2df87d8',
+        token: (2**127) + 7, # a multi-byte token id
+        extra: 'ab' * 32
+      )
+      decoded = MixinBot::Nfo.new(memo: nfo.mint_memo).decode
+
+      assert_equal 1, decoded.mask
+      assert_equal nfo.chain, decoded.chain
+      assert_equal nfo.nm_class, decoded.nm_class
+      assert_equal nfo.collection, decoded.collection
+      assert_equal nfo.token, decoded.token
+      assert_equal nfo.extra, decoded.extra
+    end
+
+    def test_encode_round_trips_through_decode
+      nfo = MixinBot::Nfo.new(extra: '中文备注'.unpack1('H*'))
+      nfo.encode
+      decoded = MixinBot::Nfo.new(memo: nfo.memo).decode
+
+      assert_equal Encoding::ASCII_8BIT, nfo.raw.encoding
+      assert_equal nfo.to_h, decoded.to_h
+      assert_equal '中文备注'.unpack1('H*'), decoded.extra
+    end
+
+    def test_cut_short_memo_raises_invalid_nfo_format
+      nfo = MixinBot::Nfo.new(
+        collection: '4d6d5171-de60-4dfa-bbca-8072b2df87d8',
+        token: 69,
+        extra: 'ab' * 32
+      )
+      raw = Base64.urlsafe_decode64(nfo.mint_memo)
+
+      (0...raw.bytesize).each do |cut|
+        cut_short = Base64.urlsafe_encode64(raw.byteslice(0, cut), padding: false)
+
+        assert_raises(MixinBot::InvalidNfoFormatError, "memo cut to #{cut} bytes") { MixinBot::Nfo.new(memo: cut_short).decode }
+      end
+    end
   end
 end
