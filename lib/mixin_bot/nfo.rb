@@ -38,20 +38,20 @@ module MixinBot
     end
 
     def unique_token_id
-      bytes = []
-      bytes.concat MixinBot::UUID.new(hex: chain).packed.bytes
-      bytes.concat [nm_class].pack('H*').bytes
-      bytes.concat MixinBot::UUID.new(hex: collection).packed.bytes
-      bytes.concat MixinBot.utils.encode_int token
+      bytes = +''.b
+      bytes << MixinBot::UUID.new(hex: chain).packed
+      bytes << [nm_class].pack('H*')
+      bytes << MixinBot::UUID.new(hex: collection).packed
+      bytes << MixinBot.utils.pack_int(token)
 
       md5 = Digest::MD5.new
-      md5.update bytes.pack('c*')
-      digest = [md5.hexdigest].pack('H*').bytes
+      md5.update bytes
+      digest = [md5.hexdigest].pack('H*')
 
-      digest[6] = (digest[6] & 0x0f) | 0x30
-      digest[8] = (digest[8] & 0x3f) | 0x80
+      digest.setbyte(6, (digest.getbyte(6) & 0x0f) | 0x30)
+      digest.setbyte(8, (digest.getbyte(8) & 0x3f) | 0x80)
 
-      hex = digest.pack('c*').unpack1('H*')
+      hex = digest.unpack1('H*')
 
       MixinBot::UUID.new(hex:).unpacked
     end
@@ -64,38 +64,38 @@ module MixinBot
       end
     end
 
+    # Builds the memo in one binary String buffer (see {Utils::Encoder#pack_int}).
     def encode
-      bytes = []
+      bytes = +''.b
 
-      bytes.concat prefix.bytes
-      bytes.push(version)
+      bytes << prefix
+      bytes << version
 
       if mask.zero?
         bytes << 0
       else
         bytes << 1
-        bytes.concat MixinBot.utils.encode_uint64 mask
-        bytes.concat MixinBot::UUID.new(hex: chain).packed.bytes
+        bytes << MixinBot.utils.pack_uint64(mask)
+        bytes << MixinBot::UUID.new(hex: chain).packed
 
-        class_bytes = [nm_class].pack('H*').bytes
-        bytes.concat MixinBot.utils.encode_int class_bytes.size
-        bytes.concat class_bytes
+        class_bytes = [nm_class].pack('H*')
+        bytes << MixinBot.utils.pack_int(class_bytes.bytesize)
+        bytes << class_bytes
 
-        collection_bytes = collection.split('-').pack('H* H* H* H* H*').bytes
-        bytes.concat MixinBot.utils.encode_int collection_bytes.size
-        bytes.concat collection_bytes
+        collection_bytes = collection.split('-').pack('H* H* H* H* H*')
+        bytes << MixinBot.utils.pack_int(collection_bytes.bytesize)
+        bytes << collection_bytes
 
-        # token_bytes = memo[:token].split('-').pack('H* H* H* H* H*').bytes
-        token_bytes = MixinBot.utils.encode_int token
-        bytes.concat MixinBot.utils.encode_int token_bytes.size
-        bytes.concat token_bytes
+        token_bytes = MixinBot.utils.pack_int token
+        bytes << MixinBot.utils.pack_int(token_bytes.bytesize)
+        bytes << token_bytes
       end
 
-      extra_bytes = [extra].pack('H*').bytes
-      bytes.concat MixinBot.utils.encode_int extra_bytes.size
-      bytes.concat extra_bytes
+      extra_bytes = [extra].pack('H*')
+      bytes << MixinBot.utils.pack_int(extra_bytes.bytesize)
+      bytes << extra_bytes
 
-      @raw = bytes.pack('C*')
+      @raw = bytes
       @hex = raw.unpack1('H*')
       @memo = Base64.urlsafe_encode64 raw, padding: false
 
@@ -119,35 +119,39 @@ module MixinBot
       self
     end
 
+    # Reads the memo through a {Utils::Cursor}; a memo that ends before every
+    # field is read raises {InvalidNfoFormatError}.
     def decode_bytes
-      bytes = raw.bytes
+      cursor = MixinBot::Utils::Cursor.new(raw)
 
-      _prefix = bytes.shift(3).pack('C*')
+      _prefix = cursor.read(3)
       raise MixinBot::InvalidNfoFormatError, "NFO prefix #{_prefix}" if _prefix != prefix
 
-      _version = bytes.shift
+      _version = cursor.read_uint8
       raise MixinBot::InvalidNfoFormatError, "NFO version #{prefix}" if _version != version
 
-      hint = bytes.shift
+      hint = cursor.read_uint8
       if hint == 1
-        @mask = bytes.shift(8).reverse.pack('C*').unpack1('Q*')
+        @mask = cursor.read_uint64
 
-        @chain = MixinBot::UUID.new(hex: bytes.shift(16).pack('C*').unpack1('H*')).unpacked
+        @chain = MixinBot::UUID.new(hex: cursor.read(16).unpack1('H*')).unpacked
 
-        class_length = bytes.shift
-        @nm_class = bytes.shift(class_length).pack('C*').unpack1('H*')
+        class_length = cursor.read_uint8
+        @nm_class = cursor.read(class_length).unpack1('H*')
 
-        collection_length = bytes.shift
-        @collection = MixinBot::UUID.new(hex: bytes.shift(collection_length).pack('C*').unpack1('H*')).unpacked
+        collection_length = cursor.read_uint8
+        @collection = MixinBot::UUID.new(hex: cursor.read(collection_length).unpack1('H*')).unpacked
 
-        token_length = bytes.shift
-        @token = MixinBot.utils.decode_int bytes.shift(token_length)
+        token_length = cursor.read_uint8
+        @token = cursor.read_int(token_length)
       end
 
-      extra_length = bytes.shift
-      @extra = bytes.shift(extra_length).pack('C*').unpack1('H*')
+      extra_length = cursor.read_uint8
+      @extra = cursor.read(extra_length).unpack1('H*')
 
       self
+    rescue MixinBot::ArgumentError => e
+      raise MixinBot::InvalidNfoFormatError, "truncated NFO memo: #{e.message}"
     end
 
     def to_h

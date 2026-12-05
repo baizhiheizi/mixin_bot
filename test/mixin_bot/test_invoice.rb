@@ -75,5 +75,62 @@ module MixinBot
       assert_equal invoice.entries[1].index_references, @invoice_entry_two.index_references
       assert_equal invoice.entries[1].hash_references, @invoice_entry_two.hash_references
     end
+
+    def test_entry_encode_keeps_returning_an_array_of_bytes
+      binary = @invoice_entry_two.encode_to(+''.b)
+
+      assert_equal Encoding::ASCII_8BIT, binary.encoding
+      assert_equal @invoice_entry_two.encode, binary.bytes
+      assert_equal @invoice_entry_one.encode, @invoice_entry_one.encode_to(+''.b).bytes
+    end
+
+    def test_cut_short_payload_with_a_valid_checksum_raises_invalid_invoice_format
+      invoice = MixinBot::Invoice.new(
+        recipient: MixinBot::MixAddress.new(address: @recipient_address),
+        entries: [@invoice_entry_one, @invoice_entry_two]
+      )
+      payload = Base64.urlsafe_decode64(invoice.address[3..])[...-4]
+      after_entries_count = 1 + 2 + invoice.recipient.payload.bytesize + 1
+
+      # an invoice may still end between entries
+      assert_equal [], MixinBot::Invoice.new(address: invoice_address(payload.byteslice(0, after_entries_count))).entries
+      after_first_entry = after_entries_count + @invoice_entry_one.encode_to(+''.b).bytesize
+
+      assert_equal [@invoice_entry_one.trace_id], MixinBot::Invoice.new(address: invoice_address(payload.byteslice(0, after_first_entry)))
+                                                                   .entries.map(&:trace_id)
+
+      ((1...payload.bytesize).to_a - [after_entries_count, after_first_entry]).each do |cut|
+        address = invoice_address(payload.byteslice(0, cut))
+
+        assert_raises(MixinBot::InvalidInvoiceFormatError, "payload cut to #{cut} bytes") { MixinBot::Invoice.new(address:) }
+      end
+    end
+
+    def test_unknown_reference_type_raises_invalid_invoice_format
+      payload = +''.b
+      payload << MixinBot.utils.pack_int(MixinBot::Invoice::INVOICE_VERSION)
+      recipient = MixinBot::MixAddress.new(address: @recipient_address).payload
+      payload << MixinBot.utils.pack_uint16(recipient.bytesize)
+      payload << recipient
+      payload << MixinBot.utils.pack_int(1) # one entry
+      payload << MixinBot::UUID.new(hex: @invoice_entry_one.trace_id).packed
+      payload << MixinBot::UUID.new(hex: @invoice_entry_one.asset_id).packed
+      payload << MixinBot.utils.pack_int(3)
+      payload << '0.5'
+      payload << MixinBot.utils.pack_uint16(0) # no extra
+      payload << MixinBot.utils.pack_int(1) # one reference
+      payload << MixinBot.utils.pack_int(9) # of an unknown type
+
+      error = assert_raises(MixinBot::InvalidInvoiceFormatError) { MixinBot::Invoice.new(address: invoice_address(payload)) }
+
+      assert_equal 'invalid invoice reference type: 9', error.message
+    end
+
+    private
+
+    def invoice_address(payload)
+      checksum = SHA3::Digest::SHA3_256.digest(MixinBot::Invoice::INVOICE_PREFIX + payload)[0...4]
+      MixinBot::Invoice::INVOICE_PREFIX + Base64.urlsafe_encode64(payload + checksum, padding: false)
+    end
   end
 end

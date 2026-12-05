@@ -10,6 +10,7 @@ rake                    # default: test + rubocop (in that order)
 rake test               # offline suite only
 rake test_live          # LIVE=1 rake test (requires test/config.yml)
 rake mixin_bot:api_coverage  # check API_COVERAGE.md has no missing entries
+bundle exec ruby benchmark/binary_codec.rb [path/to/lib]  # codec benchmark (allocs + us per call); optional arg = another checkout to compare against
 rake build              # build .gem
 rake rdoc               # generate doc/
 ```
@@ -29,6 +30,7 @@ lib/mixin_bot/
 lib/mvm/                # MVM helpers (excluded from default rake test)
 bin/mixinbot            # CLI entrypoint
 test/                   # Minitest + WebMock (offline by default)
+benchmark/              # reproducible perf benchmarks (not run by rake test)
 docs/agent/             # LLM-oriented CLI and cookbook docs
 ```
 
@@ -46,6 +48,7 @@ docs/agent/             # LLM-oriented CLI and cookbook docs
 - **Legacy APIs**: `create_legacy_transfer`, `POST /transfers` — deprecated, warns once
 - **Tests**: offline WebMock stubs by default; `LIVE=1 rake test` for integration
 - **MVM tests**: excluded from `rake test`; run separately if needed
+- **Binary codecs** (transactions, NFO memos, invoices): build payloads in one ASCII-8BIT String (`MixinBot.utils.pack_uint16/32/64`, `pack_int` + `<<`) and read them with `MixinBot::Utils::Cursor`. Do not reintroduce Integer-array carriers; the Array-based `encode_uint*` / `encode_int` / `decode_*` helpers stay only for backward compatibility
 - **Lint**: RuboCop via `rake` (runs after tests in default task)
 
 ## CLI boundaries

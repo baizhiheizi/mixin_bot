@@ -5,78 +5,38 @@ module MixinBot
     ##
     # Parses raw transaction bytes into a {Transaction} instance.
     #
+    # The raw bytes are read through a {Utils::Cursor}, so a raw that ends
+    # before every field is read raises {MixinBot::ArgumentError} at the
+    # missing field instead of decoding short values.
+    #
     class Decoder
       def initialize(transaction)
         @tx = transaction
       end
 
       def decode
-        raw = [@tx.hex].pack('H*').bytes
-        @tx.hash = SHA3::Digest::SHA3_256.hexdigest(raw.pack('C*'))
-        @buf = Buffer.new(raw)
+        raw = [@tx.hex].pack('H*')
+        @tx.hash = SHA3::Digest::SHA3_256.hexdigest raw
+        @buf = MixinBot::Utils::Cursor.new(raw)
 
-        magic = @buf.shift(2)
-        raise ArgumentError, 'Not valid raw' unless magic == Transaction::MAGIC
+        magic = @buf.read(2)
+        raise ArgumentError, 'Not valid raw' unless magic == Transaction::MAGIC_BINARY
 
-        _version = @buf.shift(2)
-        @tx.version = MixinBot.utils.decode_int _version
-
-        asset = @buf.shift(32)
-        @tx.asset = asset.pack('C*').unpack1('H*')
+        @tx.version = @buf.read_uint16
+        @tx.asset = @buf.read(32).unpack1('H*')
 
         decode_inputs
         decode_outputs
         decode_references if @tx.version >= Transaction::REFERENCES_TX_VERSION
 
-        extra_size = MixinBot.utils.decode_uint32 @buf.shift(4)
-        @tx.extra = @buf.shift(extra_size).pack('C*')
+        extra_size = @buf.read_uint32
+        @tx.extra = @buf.read(extra_size)
 
-        num = MixinBot.utils.decode_uint16 @buf.shift(2)
+        num = @buf.read_uint16
         if num == Transaction::MAX_ENCODE_INT
-          @tx.aggregated = {}
-
-          prefix = MixinBot.utils.decode_uint16(@buf.shift(2))
-          raise ArgumentError, 'invalid aggregated' unless prefix == Transaction::AGGREGATED_SIGNATURE_PREFIX
-
-          @tx.aggregated['signature'] = @buf.shift(64).pack('C*').unpack1('H*')
-
-          byte = @buf.shift
-          case byte
-          when Transaction::AGGREGATED_SIGNATURE_ORDINAY_MASK.first
-            @tx.aggregated['signers'] = []
-            masks_size = MixinBot.utils.decode_uint16 @buf.shift(2)
-            masks = @buf.shift(masks_size)
-            masks = Array(masks)
-
-            masks.each_with_index do |mask, i|
-              8.times do |j|
-                k = 1 << j
-                @tx.aggregated['signers'].push((i * 8) + j) if mask & k == k
-              end
-            end
-          when Transaction::AGGREGATED_SIGNATURE_SPARSE_MASK.first
-            signers_size = MixinBot.utils.decode_uint16 @buf.shift(2)
-            @tx.aggregated['signers'] = []
-            unless signers_size.zero?
-              signers_size.times do
-                @tx.aggregated['signers'].push MixinBot.utils.decode_uint16(@buf.shift(2))
-              end
-            end
-          end
-        elsif num.present? && num.positive? && @buf.size.positive?
-          @tx.signatures = []
-          num.times do
-            signature = {}
-
-            keys_size = MixinBot.utils.decode_uint16 @buf.shift(2)
-
-            keys_size.times do
-              index = MixinBot.utils.decode_uint16 @buf.shift(2)
-              signature[index] = @buf.shift(64).pack('C*').unpack1('H*')
-            end
-
-            @tx.signatures << signature
-          end
+          decode_aggregated_signature
+        elsif num.positive?
+          decode_signatures num
         end
 
         @tx
@@ -85,142 +45,189 @@ module MixinBot
       private
 
       def decode_inputs
-        inputs_size = MixinBot.utils.decode_uint16 @buf.shift(2)
+        inputs_size = @buf.read_uint16
         @tx.inputs = []
         inputs_size.times do
           input = {}
-          hash = @buf.shift(32)
-          input['hash'] = hash.pack('C*').unpack1('H*')
+          input['hash'] = @buf.read(32).unpack1('H*')
+          input['index'] = @buf.read_uint16
 
-          index = @buf.shift(2)
-          input['index'] = MixinBot.utils.decode_uint16 index
-
-          if @buf.peek(2) == Transaction::NULL_BYTES
-            @buf.shift(2)
+          if @buf.peek(2) == Transaction::NULL_BINARY
+            @buf.read(2)
           else
-            genesis_size = MixinBot.utils.decode_uint16 @buf.shift(2)
-            genesis = @buf.shift genesis_size
-            input['genesis'] = genesis.pack('C*').unpack1('H*')
+            genesis_size = @buf.read_uint16
+            input['genesis'] = @buf.read(genesis_size).unpack1('H*')
           end
 
-          if @buf.peek(2) == Transaction::NULL_BYTES
-            @buf.shift(2)
+          if @buf.peek(2) == Transaction::NULL_BINARY
+            @buf.read(2)
           else
-            magic = @buf.shift(2)
-            raise ArgumentError, 'Not valid input' unless magic == Transaction::MAGIC
+            magic = @buf.read(2)
+            raise ArgumentError, 'Not valid input' unless magic == Transaction::MAGIC_BINARY
 
-            deposit = {}
-            deposit['chain'] = @buf.shift(32).pack('C*').unpack1('H*')
-
-            asset_size = MixinBot.utils.decode_uint16 @buf.shift(2)
-            deposit['asset'] = @buf.shift(asset_size).unpack1('H*')
-
-            transaction_size = MixinBot.utils.decode_uint16 @buf.shift(2)
-            deposit['transaction'] = @buf.shift(transaction_size).unpack1('H*')
-
-            deposit['index'] = MixinBot.utils.decode_uint64 @buf.shift(8)
-
-            amount_size = MixinBot.utils.decode_uint16 @buf.shift(2)
-            deposit['amount'] = MixinBot.utils.decode_int @buf.shift(amount_size)
-
-            input['deposit'] = deposit
+            input['deposit'] = decode_deposit
           end
 
-          if @buf.peek(2) == Transaction::NULL_BYTES
-            @buf.shift(2)
+          if @buf.peek(2) == Transaction::NULL_BINARY
+            @buf.read(2)
           else
-            magic = @buf.shift(2)
-            raise ArgumentError, 'Not valid input' unless magic == Transaction::MAGIC
+            magic = @buf.read(2)
+            raise ArgumentError, 'Not valid input' unless magic == Transaction::MAGIC_BINARY
 
-            mint = {}
-            if @buf.peek(2) == Transaction::NULL_BYTES
-              @buf.shift(2)
-            else
-              group_size = MixinBot.utils.decode_uint16 @buf.shift(2)
-              mint['group'] = @buf.shift(group_size).unpack1('H*')
-            end
-
-            mint['batch'] = MixinBot.utils.decode_uint64 @buf.shift(8)
-            _amount_size = MixinBot.utils.decode_uint16 @buf.shift(2)
-            mint['amount'] = MixinBot.utils.decode_int @buf.shift(_amount_size)
-
-            input['mint'] = mint
+            input['mint'] = decode_mint
           end
 
           @tx.inputs.push input
         end
+      end
 
-        @tx
+      def decode_deposit
+        deposit = {}
+        deposit['chain'] = @buf.read(32).unpack1('H*')
+
+        asset_size = @buf.read_uint16
+        deposit['asset'] = @buf.read(asset_size).unpack1('H*')
+
+        transaction_size = @buf.read_uint16
+        deposit['transaction'] = @buf.read(transaction_size).unpack1('H*')
+
+        deposit['index'] = @buf.read_uint64
+
+        amount_size = @buf.read_uint16
+        deposit['amount'] = @buf.read_int(amount_size)
+
+        deposit
+      end
+
+      def decode_mint
+        mint = {}
+        if @buf.peek(2) == Transaction::NULL_BINARY
+          @buf.read(2)
+        else
+          group_size = @buf.read_uint16
+          mint['group'] = @buf.read(group_size).unpack1('H*')
+        end
+
+        mint['batch'] = @buf.read_uint64
+        _amount_size = @buf.read_uint16
+        mint['amount'] = @buf.read_int(_amount_size)
+
+        mint
       end
 
       def decode_outputs
-        outputs_size = MixinBot.utils.decode_uint16 @buf.shift(2)
+        outputs_size = @buf.read_uint16
         @tx.outputs = []
         outputs_size.times do
           output = {}
 
-          @buf.shift
-          type = @buf.shift
-          output['type'] = type
+          @buf.read(1)
+          output['type'] = @buf.read_uint8
 
-          amount_size = MixinBot.utils.decode_uint16 @buf.shift(2)
-          output['amount'] = format('%.8f', MixinBot.utils.decode_int(@buf.shift(amount_size)).to_f / 1e8).gsub(/\.?0+$/, '')
+          amount_size = @buf.read_uint16
+          output['amount'] = format('%.8f', @buf.read_int(amount_size).to_f / 1e8).gsub(/\.?0+$/, '')
 
           output['keys'] = []
-          keys_size = MixinBot.utils.decode_uint16 @buf.shift(2)
+          keys_size = @buf.read_uint16
           keys_size.times do
-            output['keys'].push @buf.shift(32).pack('C*').unpack1('H*')
+            output['keys'].push @buf.read(32).unpack1('H*')
           end
 
-          output['mask'] = @buf.shift(32).pack('C*').unpack1('H*')
+          output['mask'] = @buf.read(32).unpack1('H*')
 
-          script_size = MixinBot.utils.decode_uint16 @buf.shift(2)
-          output['script'] = @buf.shift(script_size).pack('C*').unpack1('H*')
+          script_size = @buf.read_uint16
+          output['script'] = @buf.read(script_size).unpack1('H*')
 
-          if @buf.peek(2) == Transaction::NULL_BYTES
-            @buf.shift(2)
+          if @buf.peek(2) == Transaction::NULL_BINARY
+            @buf.read(2)
           else
-            magic = @buf.shift(2)
-            raise ArgumentError, 'Not valid output' unless magic == Transaction::MAGIC
+            magic = @buf.read(2)
+            raise ArgumentError, 'Not valid output' unless magic == Transaction::MAGIC_BINARY
 
-            withdrawal = {}
-            withdrawal['chain'] = @buf.shift(32).pack('C*').unpack1('H*')
-
-            asset_size = MixinBot.utils.decode_uint16 @buf.shift(2)
-            withdrawal['asset'] = @buf.shift(asset_size).unpack1('H*')
-
-            if @buf.peek(2) == Transaction::NULL_BYTES
-              @buf.shift(2)
-            else
-              address_size = MixinBot.utils.decode_uint16 @buf.shift(2)
-              withdrawal['address'] = @buf.shift(address_size).pack('C*').unpack1('H*')
-            end
-
-            if @buf.peek(2) == Transaction::NULL_BYTES
-              @buf.shift(2)
-            else
-              tag_size = MixinBot.utils.decode_uint16 @buf.shift(2)
-              withdrawal['tag'] = @buf.shift(tag_size).pack('C*').unpack1('H*')
-            end
-
-            output['withdrawal'] = withdrawal
+            output['withdrawal'] = decode_withdrawal
           end
 
           @tx.outputs.push output
         end
+      end
 
-        @tx
+      def decode_withdrawal
+        withdrawal = {}
+        withdrawal['chain'] = @buf.read(32).unpack1('H*')
+
+        asset_size = @buf.read_uint16
+        withdrawal['asset'] = @buf.read(asset_size).unpack1('H*')
+
+        if @buf.peek(2) == Transaction::NULL_BINARY
+          @buf.read(2)
+        else
+          address_size = @buf.read_uint16
+          withdrawal['address'] = @buf.read(address_size).unpack1('H*')
+        end
+
+        if @buf.peek(2) == Transaction::NULL_BINARY
+          @buf.read(2)
+        else
+          tag_size = @buf.read_uint16
+          withdrawal['tag'] = @buf.read(tag_size).unpack1('H*')
+        end
+
+        withdrawal
       end
 
       def decode_references
-        references_size = MixinBot.utils.decode_uint16 @buf.shift(2)
+        references_size = @buf.read_uint16
         @tx.references = []
 
         references_size.times do
-          @tx.references.push @buf.shift(32).pack('C*').unpack1('H*')
+          @tx.references.push @buf.read(32).unpack1('H*')
         end
+      end
 
-        @tx
+      def decode_aggregated_signature
+        @tx.aggregated = {}
+
+        prefix = @buf.read_uint16
+        raise ArgumentError, 'invalid aggregated' unless prefix == Transaction::AGGREGATED_SIGNATURE_PREFIX
+
+        @tx.aggregated['signature'] = @buf.read(64).unpack1('H*')
+
+        case @buf.read_uint8
+        when Transaction::AGGREGATED_SIGNATURE_ORDINAY_MASK.first
+          masks_size = @buf.read_uint16
+          signers = []
+          masks_size.times do |i|
+            mask = @buf.read_uint8
+            8.times do |j|
+              signers.push((i * 8) + j) if mask.allbits?(1 << j)
+            end
+          end
+          @tx.aggregated['signers'] = signers
+        when Transaction::AGGREGATED_SIGNATURE_SPARSE_MASK.first
+          signers_size = @buf.read_uint16
+          @tx.aggregated['signers'] = []
+          unless signers_size.zero?
+            signers_size.times do
+              @tx.aggregated['signers'].push @buf.read_uint16
+            end
+          end
+        end
+      end
+
+      def decode_signatures(num)
+        @tx.signatures = []
+        num.times do
+          signature = {}
+
+          keys_size = @buf.read_uint16
+
+          keys_size.times do
+            index = @buf.read_uint16
+            signature[index] = @buf.read(64).unpack1('H*')
+          end
+
+          @tx.signatures << signature
+        end
       end
     end
   end
