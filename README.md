@@ -198,7 +198,7 @@ The adapter maps `store(user_id, nil)` to `cache.delete`, so sessions the server
 |------|-------------|
 | **`MixinBot::Client`** | Faraday HTTP client (JSON, retries, optional debug). |
 | **`MixinBot::Configuration`** | Credentials and hosts. |
-| **`MixinBot::Utils`** | Crypto, JWT, encoding, `unique_object_id`, `generate_user_checksum`, … |
+| **`MixinBot::Utils`** | Crypto, JWT, encoding, `unique_object_id`, `generate_user_checksum`, … Binary payloads: `pack_uint16/32/64`, `pack_int` (binary Strings) and `MixinBot::Utils::Cursor` (bounds-checked reader). |
 | **`MixinBot::Transaction`** | Encode/decode raw Safe transactions. |
 | **`MixinBot::MixAddress`** | Parse/build `MIX…` addresses; `request_or_generate_ghost_keys`. |
 | **`MixinBot::Invoice`** | `MIN…` payment invoices. |

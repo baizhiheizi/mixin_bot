@@ -21,28 +21,116 @@ module MixinBot
         MixinBot::Transaction.new(hex:).decode.to_h
       end
 
+      ##
+      # Big-endian unsigned 16-bit integer from an Array of bytes.
+      #
+      # @param bytes [Array<Integer>] most significant byte first
+      # @return [Integer, nil] nil when +bytes+ is shorter than 2 elements
+      # @raise [MixinBot::ArgumentError] if +bytes+ is not an Array
+      # @see #unpack_uint16
+      #
       def decode_uint16(bytes)
         raise ArgumentError, "only support bytes #{bytes}" unless bytes.is_a?(Array)
 
         bytes.reverse.pack('C*').unpack1('S*')
       end
 
+      ##
+      # Big-endian unsigned 32-bit integer from an Array of bytes.
+      #
+      # @param bytes [Array<Integer>] most significant byte first
+      # @return [Integer, nil] nil when +bytes+ is shorter than 4 elements
+      # @raise [MixinBot::ArgumentError] if +bytes+ is not an Array
+      # @see #unpack_uint32
+      #
       def decode_uint32(bytes)
         raise ArgumentError, "only support bytes #{bytes}" unless bytes.is_a?(Array)
 
         bytes.reverse.pack('C*').unpack1('L*')
       end
 
+      ##
+      # Big-endian unsigned 64-bit integer from an Array of bytes.
+      #
+      # @param bytes [Array<Integer>] most significant byte first
+      # @return [Integer, nil] nil when +bytes+ is shorter than 8 elements
+      # @raise [MixinBot::ArgumentError] if +bytes+ is not an Array
+      # @see #unpack_uint64
+      #
       def decode_uint64(bytes)
         raise ArgumentError, "only support bytes #{bytes}" unless bytes.is_a?(Array)
 
         bytes.reverse.pack('C*').unpack1('Q*')
       end
 
+      ##
+      # Big-endian integer value of an Array of bytes; an empty Array reads as +0+.
+      #
+      # @param bytes [Array<Integer>] most significant byte first
+      # @return [Integer]
+      # @raise [MixinBot::ArgumentError] if +bytes+ is not an Array
+      # @see #unpack_int
+      #
       def decode_int(bytes)
         raise ArgumentError, "only support bytes #{bytes}" unless bytes.is_a?(Array)
 
         bytes.reduce(0) { |sum, byte| (sum << 8) + byte }
+      end
+
+      ##
+      # Reads a big-endian unsigned 16-bit integer from the first 2 bytes of a binary String.
+      #
+      # @param bytes [String]
+      # @return [Integer, nil] nil when +bytes+ is shorter than 2 bytes
+      # @raise [MixinBot::ArgumentError] if +bytes+ is not a String
+      # @see #decode_uint16
+      #
+      def unpack_uint16(bytes)
+        raise ArgumentError, "only support binary #{bytes}" unless bytes.is_a?(String)
+
+        bytes.unpack1('n')
+      end
+
+      ##
+      # Reads a big-endian unsigned 32-bit integer from the first 4 bytes of a binary String.
+      #
+      # @param bytes [String]
+      # @return [Integer, nil] nil when +bytes+ is shorter than 4 bytes
+      # @raise [MixinBot::ArgumentError] if +bytes+ is not a String
+      # @see #decode_uint32
+      #
+      def unpack_uint32(bytes)
+        raise ArgumentError, "only support binary #{bytes}" unless bytes.is_a?(String)
+
+        bytes.unpack1('N')
+      end
+
+      ##
+      # Reads a big-endian unsigned 64-bit integer from the first 8 bytes of a binary String.
+      #
+      # @param bytes [String]
+      # @return [Integer, nil] nil when +bytes+ is shorter than 8 bytes
+      # @raise [MixinBot::ArgumentError] if +bytes+ is not a String
+      # @see #decode_uint64
+      #
+      def unpack_uint64(bytes)
+        raise ArgumentError, "only support binary #{bytes}" unless bytes.is_a?(String)
+
+        bytes.unpack1('Q>')
+      end
+
+      ##
+      # Reads the big-endian integer value of every byte in a binary String; an empty String reads as +0+.
+      #
+      # @param bytes [String]
+      # @return [Integer]
+      # @raise [MixinBot::ArgumentError] if +bytes+ is not a String
+      # @see #decode_int
+      #
+      def unpack_int(bytes)
+        raise ArgumentError, "only support binary #{bytes}" unless bytes.is_a?(String)
+
+        MixinBot::Utils::Cursor.new(bytes).read_int(bytes.bytesize)
       end
 
       def hex_to_uuid(hex)

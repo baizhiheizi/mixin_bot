@@ -7,8 +7,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+### Changed
+
+- **Binary codecs build and read binary Strings instead of Arrays of Integers.** `MixinBot::Transaction::Encoder`/`Decoder`, `MixinBot::Nfo` and `MixinBot::Invoice` collected every byte as an `Integer` in an `Array` (one `pack('C*')` at the end) and decoded through `raw.bytes` plus `Array#shift(n)` — a memmove of the unconsumed tail per field. They now append to one ASCII-8BIT String buffer (`MixinBot.utils.pack_*` + `<<`) and read through the new `MixinBot::Utils::Cursor` (`byteslice`/`getbyte`). Wire bytes and decoded values are unchanged: pinned against fixtures captured from the previous codec (`test/fixtures/transactions/golden_encodes.json`) and the existing NFO / invoice goldens. Allocations and wall time per call, Ruby 4.0.10 on x86_64 Linux, median of 3 interleaved runs each the minimum of 5 × 10 000 calls (`bundle exec ruby benchmark/binary_codec.rb [path/to/old/lib]`):
+
+  | | before | after |
+  |---|---|---|
+  | raw transaction encode — 4 inputs / 2 outputs | 100 allocs, 22.2 µs | 58 allocs, 12.7 µs (−42% / −43%) |
+  | raw transaction encode — 4 signatures | 144 allocs, 35.2 µs | 82 allocs, 18.5 µs (−43% / −47%) |
+  | raw transaction decode — 4 signatures | 189 allocs, 44.1 µs | 96 allocs, 21.7 µs (−49% / −51%) |
+  | `utils.encode_raw_transaction` | 118 allocs, 35.0 µs | 76 allocs, 23.9 µs (−36% / −32%) |
+  | `utils.decode_raw_transaction` | 191 allocs, 44.6 µs | 98 allocs, 23.2 µs (−49% / −48%) |
+  | NFO `mint_memo` | 51 allocs, 8.8 µs | 39 allocs, 6.0 µs (−24% / −31%) |
+  | NFO `decode` | 58 allocs, 8.9 µs | 47 allocs, 7.5 µs (−19% / −16%) |
+  | invoice encode — 2 entries | 117 allocs, 24.4 µs | 89 allocs, 18.1 µs (−24% / −26%) |
+
+  Every safe transfer encodes a raw transaction twice and decodes it once (`build_safe_transaction` → `sign_safe_transaction`), so the codec cost of a transfer drops from about 115 µs to 70 µs. Invoice *decode* is dominated by address / UUID parsing and barely moves (−6%).
+
+- **`MixinBot.utils.encode_uint16/32/64` and `encode_int` keep their Array contract** (same bytes, same `MixinBot::ArgumentError` for non-Integers) and are now `pack_uint16/32/64(int).bytes` / `pack_int(int).bytes`. They are big-endian on every host; the previous `[int].pack('S*').bytes.reverse` only came out big-endian on little-endian hosts. `encode_int` allocates one more object but is ~35% faster.
+
+- **Cut-short input raises instead of decoding short values.** The new readers are bounds-checked, so malformed payloads fail at the field that is missing rather than wherever a `nil` happened to land:
+  - `MixinBot::Transaction#decode` / `MixinBot.utils.decode_raw_transaction`: a raw that ends before every field is read raises `MixinBot::ArgumentError` (`not enough bytes: need N at P, have M`). Of the 808 prefixes of a signed raw transaction, the previous decoder raised `NoMethodError` for 663, raised `ArgumentError` for 36, and **returned a transaction with missing or truncated signatures for 109**. A raw that announces signatures but ends right after the signature count is now rejected too. Bytes after the signatures are still ignored.
+  - `MixinBot::Nfo#decode`: a memo that ends before every field is read raises `InvalidNfoFormatError` (`truncated NFO memo: …`); it used to raise `TypeError`.
+  - `MixinBot::Invoice#decode`: a payload that passes the checksum but is cut inside an entry raises `InvalidInvoiceFormatError` (`invalid invoice payload: …`). Of 294 such cut points in a two-entry invoice, the previous decoder returned a wrong invoice for **210** and raised `InvalidInvoiceFormatError`, `InvalidUuidFormatError` or `NoMethodError` for the rest. Any other `MixinBot::ArgumentError` raised while reading the payload is reported the same way. An invoice may still end right after the entry count or between entries.
+
+- **`MixinBot::Transaction::Buffer` is removed.** The Array-backed decode cursor was only used by the decoder; `MixinBot::Utils::Cursor` replaces it.
+
+### Added
+
+- **`MixinBot.utils.pack_uint16` / `pack_uint32` / `pack_uint64` / `pack_int`** — the `encode_uint16/32/64` and `encode_int` layouts as binary Strings (big-endian; `pack_int` is minimal, no leading zero bytes), ready to append with `<<`.
+- **`MixinBot.utils.unpack_uint16` / `unpack_uint32` / `unpack_uint64` / `unpack_int`** — the same layouts read from a binary String.
+- **`MixinBot::Utils::Cursor`** — forward-only reader over a binary String: `read`, `read_uint8/16/32/64`, `read_int`, `peek`, `size`, `empty?`, `pos`. Every reader except `peek` raises `MixinBot::ArgumentError` when the input is cut short, and leaves the cursor where it was.
+- **`MixinBot::InvoiceEntry#encode_to(buffer)`** — appends the entry's wire bytes to a binary buffer; `#encode` still returns an Array of bytes.
+- **`MixinBot::Transaction::MAGIC_BINARY` / `NULL_BINARY`** — binary String forms of `MAGIC` / `NULL_BYTES`.
+- `benchmark/binary_codec.rb` — the codec benchmark behind the table above.
+
 ### Fixed
 
+- **Decoding a raw transaction with deposit or mint inputs raised `NoMethodError`** (`Array#unpack1`: the old cursor returned an Array where the decoder expected a String). Those inputs now decode.
+- **`MixinBot.utils.encode_int` never returned on a negative Integer** (it looped until the process ran out of memory). It now raises `MixinBot::ArgumentError`.
 - **`MixinBot.utils.decode_key` no longer misclassifies base64 keys.** Three heuristics fought valid input: (1) the unanchored `/\d{6}/` sniff — meant to pass six-digit PINs through untouched — matched digit runs anywhere, so roughly 1 in 2,000 base64url-encoded 32-byte keys was handed back as text and only failed later with `OpenSSL::PKey::PKeyError` in `access_token`; the test is now anchored (`/\A\d{6}\z/`) so PIN handling is unchanged but keys with embedded digit runs decode. (2) With base64 0.3.0's strict decoder, any whitespace inside a base64 key (stray spaces, line wrapping in hand-copied keystores) raised `ArgumentError: invalid base64`; whitespace is now stripped before decoding, and keys with characters outside the base64 alphabet still raise. (3) The RSA header test was line-anchored (`^`), so text before `-----BEGIN RSA PRIVATE KEY-----` kept the whole string undecoded; the branch now requires the header at the start (`\A`). Hex keys, the `size % 32` pass-through and the escaped-newline normalisation are unchanged.
 
 ## [3.0.3] - 2026-11-20

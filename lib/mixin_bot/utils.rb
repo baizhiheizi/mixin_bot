@@ -3,6 +3,7 @@
 require_relative 'utils/address'
 require_relative 'utils/amount'
 require_relative 'utils/crypto'
+require_relative 'utils/cursor'
 require_relative 'utils/decoder'
 require_relative 'utils/encoder'
 
@@ -27,14 +28,17 @@ module MixinBot
   #   - UUID generation
   #
   # [MixinBot::Utils::Decoder] Data decoding utilities
-  #   - Integer decoding
+  #   - Integer decoding (Array of bytes, or binary String via +unpack_*+)
   #   - Transaction decoding
   #   - Key decoding
   #
   # [MixinBot::Utils::Encoder] Data encoding utilities
-  #   - Integer encoding
+  #   - Integer encoding (Array of bytes, or binary String via +pack_*+)
   #   - Transaction encoding
   #   - Binary packing
+  #
+  # [MixinBot::Utils::Cursor] Forward-only reader over a binary String
+  #   - Bounds-checked reads for decode paths
   #
   # == Usage
   #
@@ -51,6 +55,10 @@ module MixinBot
   #
   #   # Decode a key
   #   key = MixinBot.utils.decode_key(encoded_key)
+  #
+  #   # Build and read binary payloads (NFO memos, invoices, raw transactions)
+  #   payload = MixinBot.utils.pack_uint16(4) + 'test'.b
+  #   MixinBot::Utils::Cursor.new(payload).read_uint16   # => 4
   #
   module Utils
     extend MixinBot::Utils::Address

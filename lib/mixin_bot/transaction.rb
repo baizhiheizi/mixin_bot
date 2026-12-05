@@ -14,6 +14,10 @@ module MixinBot
     AGGREGATED_SIGNATURE_ORDINAY_MASK = [0x00].freeze
     AGGREGATED_SIGNATURE_SPARSE_MASK = [0x01].freeze
 
+    # Binary String forms of MAGIC and NULL_BYTES: what {Encoder} appends to its buffer and {Decoder} compares against.
+    MAGIC_BINARY = MAGIC.pack('C*').freeze
+    NULL_BINARY = NULL_BYTES.pack('C*').freeze
+
     attr_accessor :version, :asset, :inputs, :outputs, :extra, :signatures, :aggregated, :references, :hex, :hash
 
     def initialize(**kwargs)
@@ -52,6 +56,5 @@ module MixinBot
   end
 end
 
-require_relative 'transaction/buffer'
 require_relative 'transaction/encoder'
 require_relative 'transaction/decoder'

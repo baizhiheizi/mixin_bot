@@ -5,6 +5,10 @@ module MixinBot
     ##
     # Builds the binary encoding for a {Transaction} instance.
     #
+    # The encoding is accumulated in one binary String buffer: hex fields are
+    # +pack('H*')+ed straight into it and integers appended with the
+    # +MixinBot.utils.pack_*+ helpers, so no intermediate Array of bytes is built.
+    #
     class Encoder
       def initialize(transaction)
         @tx = transaction
@@ -15,183 +19,159 @@ module MixinBot
         raise InvalidTransactionFormatError, 'inputs is required' if @tx.inputs.blank?
         raise InvalidTransactionFormatError, 'outputs is required' if @tx.outputs.blank?
 
-        bytes = []
+        bytes = +''.b
+        bytes << Transaction::MAGIC_BINARY
+        bytes << [0, @tx.version].pack('CC')
+        bytes << [@tx.asset].pack('H*')
 
-        bytes.concat Transaction::MAGIC
-        bytes.push(0, @tx.version)
-        bytes.concat [@tx.asset].pack('H*').bytes
+        encode_inputs bytes
+        encode_outputs bytes
+        encode_references bytes if @tx.version >= Transaction::REFERENCES_TX_VERSION
 
-        bytes.concat encode_inputs
-        bytes.concat encode_outputs
-        bytes.concat encode_references if @tx.version >= Transaction::REFERENCES_TX_VERSION
+        extra_bytes = @tx.extra.b
+        raise InvalidTransactionFormatError, 'extra is too long' if extra_bytes.bytesize > Transaction::MAX_EXTRA_SIZE
 
-        extra_bytes = @tx.extra.bytes
-        raise InvalidTransactionFormatError, 'extra is too long' if extra_bytes.size > Transaction::MAX_EXTRA_SIZE
+        bytes << MixinBot.utils.pack_uint32(extra_bytes.bytesize)
+        bytes << extra_bytes
 
-        bytes.concat MixinBot.utils.encode_uint32 extra_bytes.size
-        bytes.concat extra_bytes
+        if @tx.aggregated.nil?
+          encode_signatures bytes
+        else
+          encode_aggregated_signature bytes
+        end
 
-        bytes.concat(@tx.aggregated.nil? ? encode_signatures : encode_aggregated_signature)
-
-        packed = bytes.pack('C*')
-        @tx.hash = SHA3::Digest::SHA3_256.hexdigest packed
-        @tx.hex = packed.unpack1('H*')
+        @tx.hash = SHA3::Digest::SHA3_256.hexdigest bytes
+        @tx.hex = bytes.unpack1('H*')
 
         @tx
       end
 
       private
 
-      def encode_inputs
-        bytes = []
+      # Appends +string+ preceded by its uint16 byte length.
+      def append_uint16_sized(bytes, string)
+        bytes << MixinBot.utils.pack_uint16(string.bytesize)
+        bytes << string
+      end
 
-        bytes.concat MixinBot.utils.encode_uint16(@tx.inputs.size)
+      def encode_inputs(bytes)
+        bytes << MixinBot.utils.pack_uint16(@tx.inputs.size)
 
         @tx.inputs.each do |input|
-          bytes.concat [input['hash']].pack('H*').bytes
-          bytes.concat MixinBot.utils.encode_uint16(input['index'])
+          bytes << [input['hash']].pack('H*')
+          bytes << MixinBot.utils.pack_uint16(input['index'])
 
           genesis = input['genesis'] || ''
           if genesis.empty?
-            bytes.concat Transaction::NULL_BYTES
+            bytes << Transaction::NULL_BINARY
           else
-            genesis_bytes = [genesis].pack('H*').bytes
-            bytes.concat MixinBot.utils.encode_uint16 genesis_bytes.size
-            bytes.concat genesis_bytes
+            append_uint16_sized bytes, [genesis].pack('H*')
           end
 
           deposit = input['deposit']
           if deposit.nil?
-            bytes.concat Transaction::NULL_BYTES
+            bytes << Transaction::NULL_BINARY
           else
-            bytes.concat Transaction::MAGIC
-            bytes.concat [deposit['chain']].pack('H*').bytes
+            bytes << Transaction::MAGIC_BINARY
 
-            asset_bytes = [deposit['asset']].pack('H*')
-            bytes.concat MixinBot.utils.encode_uint16 asset_bytes.size
-            bytes.concat asset_bytes.bytes
+            bytes << [deposit['chain']].pack('H*')
 
-            transaction_bytes = [deposit['transaction']].pack('H*')
-            bytes.concat MixinBot.utils.encode_uint16 transaction_bytes.size
-            bytes.concat transaction_bytes.bytes
+            append_uint16_sized bytes, [deposit['asset']].pack('H*')
 
-            bytes.concat MixinBot.utils.encode_uint64 deposit['index']
+            append_uint16_sized bytes, [deposit['transaction']].pack('H*')
 
-            amount_bytes = MixinBot.utils.bytes_of deposit['amount']
-            bytes.concat MixinBot.utils.encode_uint16 amount_bytes.size
-            bytes.concat amount_bytes
+            bytes << MixinBot.utils.pack_uint64(deposit['index'])
+
+            append_uint16_sized bytes, MixinBot.utils.bytes_of(deposit['amount']).pack('C*')
           end
 
           mint = input['mint']
           if mint.nil?
-            bytes.concat Transaction::NULL_BYTES
+            bytes << Transaction::NULL_BINARY
           else
-            bytes.concat Transaction::MAGIC
+            bytes << Transaction::MAGIC_BINARY
 
             group = mint['group'] || ''
             if group.empty?
-              bytes.concat Transaction::NULL_BYTES
+              bytes << Transaction::NULL_BINARY
             else
-              group_bytes = [group].pack('H*')
-              bytes.concat MixinBot.utils.encode_uint16 group_bytes.size
-              bytes.concat group_bytes.bytes
+              append_uint16_sized bytes, [group].pack('H*')
             end
 
-            bytes.concat MixinBot.utils.encode_uint64 mint['batch']
+            bytes << MixinBot.utils.pack_uint64(mint['batch'])
 
-            amount_bytes = MixinBot.utils.encode_int mint['amount']
-            bytes.concat MixinBot.utils.encode_uint16 amount_bytes.size
-            bytes.concat amount_bytes
+            append_uint16_sized bytes, MixinBot.utils.pack_int(mint['amount'])
           end
         end
-
-        bytes
       end
 
-      def encode_outputs
-        bytes = []
-
-        bytes.concat MixinBot.utils.encode_uint16 @tx.outputs.size
+      def encode_outputs(bytes)
+        bytes << MixinBot.utils.pack_uint16(@tx.outputs.size)
 
         @tx.outputs.each do |output|
           type = output['type'] || 0
-          bytes.push(0x00, type)
+          bytes << [0x00, type].pack('CC')
 
-          amount_bytes = MixinBot.utils.encode_int((output['amount'].to_d * 1e8).round)
-          bytes.concat MixinBot.utils.encode_uint16 amount_bytes.size
-          bytes.concat amount_bytes
+          append_uint16_sized bytes, MixinBot.utils.pack_int((output['amount'].to_d * 1e8).round)
 
-          bytes.concat MixinBot.utils.encode_uint16 output['keys'].size
+          bytes << MixinBot.utils.pack_uint16(output['keys'].size)
           output['keys'].each do |key|
-            bytes.concat [key].pack('H*').bytes
+            bytes << [key].pack('H*')
           end
 
-          bytes.concat [output['mask']].pack('H*').bytes
+          bytes << [output['mask']].pack('H*')
 
-          script_bytes = [output['script']].pack('H*').bytes
-          bytes.concat MixinBot.utils.encode_uint16 script_bytes.size
-          bytes.concat script_bytes
+          append_uint16_sized bytes, [output['script']].pack('H*')
 
           withdrawal = output['withdrawal']
           if withdrawal.nil?
-            bytes.concat Transaction::NULL_BYTES
+            bytes << Transaction::NULL_BINARY
           else
-            bytes.concat Transaction::MAGIC
+            bytes << Transaction::MAGIC_BINARY
 
-            bytes.concat [withdrawal['chain']].pack('H*').bytes
+            bytes << [withdrawal['chain']].pack('H*')
 
-            asset_bytes = [withdrawal['asset']].pack('H*')
-            bytes.concat MixinBot.utils.encode_uint16 asset_bytes.bytesize
-            bytes.concat asset_bytes.bytes
+            append_uint16_sized bytes, [withdrawal['asset']].pack('H*')
 
             address = withdrawal['address'] || ''
             if address.empty?
-              bytes.concat Transaction::NULL_BYTES
+              bytes << Transaction::NULL_BINARY
             else
-              address_bytes = [address].pack('H*').bytes
-              bytes.concat MixinBot.utils.encode_uint16 address_bytes.size
-              bytes.concat address_bytes
+              append_uint16_sized bytes, [address].pack('H*')
             end
 
             tag = withdrawal['tag'] || ''
             if tag.empty?
-              bytes.concat Transaction::NULL_BYTES
+              bytes << Transaction::NULL_BINARY
             else
-              tag_bytes = [tag].pack('H*').bytes
-              bytes.concat MixinBot.utils.encode_uint16 tag_bytes.size
-              bytes.concat tag_bytes
+              append_uint16_sized bytes, [tag].pack('H*')
             end
           end
         end
-
-        bytes
       end
 
-      def encode_references
-        bytes = []
-
+      def encode_references(bytes)
         references = Array(@tx.references)
-        bytes.concat MixinBot.utils.encode_uint16 references.size
+
+        bytes << MixinBot.utils.pack_uint16(references.size)
 
         references.each do |reference|
-          bytes.concat [reference].pack('H*').bytes
+          bytes << [reference].pack('H*')
         end
-
-        bytes
       end
 
-      def encode_aggregated_signature
-        bytes = []
+      def encode_aggregated_signature(bytes)
+        bytes << MixinBot.utils.pack_uint16(Transaction::MAX_ENCODE_INT)
+        bytes << MixinBot.utils.pack_uint16(Transaction::AGGREGATED_SIGNATURE_PREFIX)
 
-        bytes.concat MixinBot.utils.encode_uint16 Transaction::MAX_ENCODE_INT
-        bytes.concat MixinBot.utils.encode_uint16 Transaction::AGGREGATED_SIGNATURE_PREFIX
-        bytes.concat [@tx.aggregated['signature']].pack('H*').bytes
+        signature = [@tx.aggregated['signature']].pack('H*')
+        bytes << signature
 
         signers = @tx.aggregated['signers'] || []
         if signers.empty?
-          bytes.concat Transaction::AGGREGATED_SIGNATURE_ORDINAY_MASK
-          bytes.concat Transaction::NULL_BYTES
-          return bytes
+          bytes << Transaction::AGGREGATED_SIGNATURE_ORDINAY_MASK.first
+          bytes << Transaction::NULL_BINARY
+          return
         end
 
         signers.each_with_index do |sig, i|
@@ -200,27 +180,22 @@ module MixinBot
         end
 
         max = signers.last
-        sig_byte_len = [@tx.aggregated['signature']].pack('H*').bytes.size
-        if ((max / 8) + 1) > sig_byte_len
-          bytes.concat Transaction::AGGREGATED_SIGNATURE_SPARSE_MASK
-          bytes.concat MixinBot.utils.encode_uint16 signers.size
-          signers.each { |signer| bytes.concat MixinBot.utils.encode_uint16(signer) }
+        if ((max / 8) + 1) > signature.bytesize
+          bytes << Transaction::AGGREGATED_SIGNATURE_SPARSE_MASK.first
+          bytes << MixinBot.utils.pack_uint16(signers.size)
+          signers.each { |signer| bytes << MixinBot.utils.pack_uint16(signer) }
         else
           masks_bytes = Array.new((max / 8) + 1, 0)
           signers.each do |signer|
             masks_bytes[signer / 8] ^= (1 << (signer % 8))
           end
-          bytes.concat Transaction::AGGREGATED_SIGNATURE_ORDINAY_MASK
-          bytes.concat MixinBot.utils.encode_uint16 masks_bytes.size
-          bytes.concat masks_bytes
+          bytes << Transaction::AGGREGATED_SIGNATURE_ORDINAY_MASK.first
+          bytes << MixinBot.utils.pack_uint16(masks_bytes.size)
+          bytes << masks_bytes.pack('C*')
         end
-
-        bytes
       end
 
-      def encode_signatures
-        bytes = []
-
+      def encode_signatures(bytes)
         sl =
           if @tx.signatures.is_a? Array
             @tx.signatures.size
@@ -230,18 +205,18 @@ module MixinBot
 
         raise ArgumentError, 'signatures overflow' if sl == Transaction::MAX_ENCODE_INT
 
-        bytes.concat MixinBot.utils.encode_uint16 sl
+        bytes << MixinBot.utils.pack_uint16(sl)
 
         if sl.positive?
           @tx.signatures.each do |signature|
-            bytes.concat MixinBot.utils.encode_uint16 signature.keys.size
+            bytes << MixinBot.utils.pack_uint16(signature.keys.size)
 
             signature.keys.sort.each do |key|
-              signature_bytes = [signature[key]].pack('H*').bytes
-              raise ArgumentError, 'Signature should be 64 bytes' if signature_bytes.size != 64
+              signature_bytes = [signature[key]].pack('H*')
+              raise ArgumentError, 'Signature should be 64 bytes' if signature_bytes.bytesize != 64
 
-              bytes.concat MixinBot.utils.encode_uint16 key
-              bytes.concat signature_bytes
+              bytes << MixinBot.utils.pack_uint16(key)
+              bytes << signature_bytes
             end
           end
         end
