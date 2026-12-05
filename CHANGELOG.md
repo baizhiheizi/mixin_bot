@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **`MixinBot.utils.decode_key` no longer misclassifies base64 keys.** Three heuristics fought valid input: (1) the unanchored `/\d{6}/` sniff — meant to pass six-digit PINs through untouched — matched digit runs anywhere, so roughly 1 in 2,000 base64url-encoded 32-byte keys was handed back as text and only failed later with `OpenSSL::PKey::PKeyError` in `access_token`; the test is now anchored (`/\A\d{6}\z/`) so PIN handling is unchanged but keys with embedded digit runs decode. (2) With base64 0.3.0's strict decoder, any whitespace inside a base64 key (stray spaces, line wrapping in hand-copied keystores) raised `ArgumentError: invalid base64`; whitespace is now stripped before decoding, and keys with characters outside the base64 alphabet still raise. (3) The RSA header test was line-anchored (`^`), so text before `-----BEGIN RSA PRIVATE KEY-----` kept the whole string undecoded; the branch now requires the header at the start (`\A`). Hex keys, the `size % 32` pass-through and the escaped-newline normalisation are unchanged.
+
 ## [3.0.3] - 2026-11-20
 
 ### Changed

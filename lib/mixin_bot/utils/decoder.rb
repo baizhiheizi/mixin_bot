@@ -8,12 +8,12 @@ module MixinBot
 
         if key.match?(/\A\h{64,}\z/i)
           [key].pack('H*')
-        elsif key.match?(/^-----BEGIN RSA PRIVATE KEY-----/)
+        elsif key.match?(/\A-----BEGIN RSA PRIVATE KEY-----/)
           key.gsub('\\r\\n', "\n").gsub("\r\n", "\n")
-        elsif key.match?(/\d{6}/) || (key.size % 32).zero?
+        elsif key.match?(/\A\d{6}\z/) || (key.size % 32).zero?
           key
         else
-          Base64.urlsafe_decode64 key
+          Base64.urlsafe_decode64 key.gsub(/\s+/, '')
         end
       end
 
