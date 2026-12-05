@@ -20,12 +20,26 @@ module MixinBot
       }
 
       signed = SIGN_SAFE_TRANSACTION.bind_call(
-        MixinBot.api, raw: tx.hex, utxos: [utxo], request: { 'views' => [VECTORS.fetch('view')] }, spend_key: VECTORS.fetch('spend_seed')
+        MixinBot.api,
+        raw: tx.hex.upcase,
+        utxos: [utxo],
+        request: { 'views' => [VECTORS.fetch('view')] },
+        spend_key: VECTORS.fetch('spend_seed')
       )
 
       assert_equal VECTORS.fetch('large_signed'), signed
       assert_equal VECTORS.fetch('large_hash'), tx.hash
       assert_equal tx.hash, decode('large_signed').hash
+    end
+
+    def test_signing_rejects_noncanonical_v5_amount
+      raw = VECTORS.fetch('large_raw').sub('00072386f26fc0ffff', '0008002386f26fc0ffff')
+      refute_equal VECTORS.fetch('large_raw'), raw
+
+      error = assert_raises(MixinBot::ArgumentError) do
+        SIGN_SAFE_TRANSACTION.bind_call(MixinBot.api, raw:, utxos: [], request: {}, spend_key: VECTORS.fetch('spend_seed'))
+      end
+      assert_equal 'non-canonical transaction amount', error.message
     end
 
     def test_v5_withdrawal_builder_preserves_destination_and_tag
@@ -91,9 +105,18 @@ module MixinBot
         assert_equal 'fffe40', tx.fetch(:outputs).first.fetch(:script)
       end
 
-      assert_raises(MixinBot::ArgumentError) do
+      general_limit = assert_raises(MixinBot::ArgumentError) do
         api.build_safe_transaction(utxos: [utxo], receivers: [{ destination: 'test', amount: '0.0001' }], extra:)
       end
+      assert_equal 'extra exceeds general transaction limit (256 bytes)', general_limit.message
+
+      paid_limit = assert_raises(MixinBot::ArgumentError) do
+        api.build_safe_transaction(
+          utxos: [utxo], receivers: [{ members: recipient.xin_members, threshold: 64, amount: '0.0001' }],
+          extra: 'x' * 1025
+        )
+      end
+      assert_equal 'extra exceeds paid storage capacity', paid_limit.message
     end
 
     def test_single_transaction_verification_posts_once
@@ -171,9 +194,15 @@ module MixinBot
 
       now = Time.at(1_800_000_000)
       with_singleton_methods(Time, now: -> { now }) do
-        pin = api.decrypt_pin(api.encrypt_pin('aabbcc', iterator:))
-        assert_equal 'aabbcc', pin.byteslice(0, 3).unpack1('H*')
+        pin = api.decrypt_pin(api.encrypt_pin('123456', iterator:))
+        assert_equal '123456', pin.byteslice(0, 6)
         assert_equal [now.to_i, iterator], pin.byteslice(-16, 16).unpack('Q<2')
+
+        tip_key = 'aabb' * 20
+        tip = api.decrypt_pin(api.encrypt_pin(tip_key, iterator: iterator + 1))
+        assert_equal tip_key, tip.byteslice(0, 40).unpack1('H*')
+        assert_raises(MixinBot::ArgumentError) { api.encrypt_pin('abcdef') }
+        assert_raises(MixinBot::ArgumentError) { api.encrypt_pin('a1b2c3') }
 
         iterators = Array.new(2) { api.decrypt_pin(api.encrypt_pin('123456')).byteslice(-8, 8).unpack1('Q<') }
         assert_equal iterators.first + 1, iterators.last

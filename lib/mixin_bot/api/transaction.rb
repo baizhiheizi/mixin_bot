@@ -144,11 +144,12 @@ module MixinBot
             recipient[:threshold] == 64 && recipient[:members]&.one? && recipient[:members].first.start_with?(MAIN_ADDRESS_PREFIX)
           end
           storage_amount = storage.map { |recipient| recipient[:amount].to_d }.max
-          paid_limit = storage_amount ? (storage_amount / EXTRA_STORAGE_PRICE_STEP).floor * 1024 : 0
-          unless asset == SHA3::Digest::SHA3_256.hexdigest(XIN_ASSET_ID) &&
-                 extra.bytesize <= [paid_limit, EXTRA_SIZE_STORAGE_CAPACITY].min
-            raise ArgumentError, 'extra exceeds paid storage capacity'
+          unless storage_amount && asset == SHA3::Digest::SHA3_256.hexdigest(XIN_ASSET_ID)
+            raise ArgumentError, "extra exceeds general transaction limit (#{EXTRA_SIZE_GENERAL_LIMIT} bytes)"
           end
+
+          paid_limit = (storage_amount / EXTRA_STORAGE_PRICE_STEP).floor * 1024
+          raise ArgumentError, 'extra exceeds paid storage capacity' if extra.bytesize > [paid_limit, EXTRA_SIZE_STORAGE_CAPACITY].min
         end
 
         inputs = []
@@ -290,7 +291,7 @@ module MixinBot
         raise ArgumentError, 'expected an unsigned transaction' if transaction.signatures.present? || transaction.aggregated
 
         encoder = MixinBot::Transaction::Encoder.new(transaction)
-        if !transaction.safe_wire? && !encoder.encode.hex.casecmp?(raw)
+        unless encoder.encode(compute_hash: false).hex.casecmp?(raw)
           raise ArgumentError, 'transaction does not have canonical unsigned bytes'
         end
 

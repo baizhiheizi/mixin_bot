@@ -14,7 +14,7 @@ module MixinBot
         @tx = transaction
       end
 
-      def encode
+      def encode(compute_hash: true)
         unless @tx.version.is_a?(Integer) && @tx.version.between?(Transaction::TX_VERSION, Transaction::SAFE_TX_VERSION)
           raise InvalidTransactionFormatError, 'unsupported transaction version'
         end
@@ -47,9 +47,11 @@ module MixinBot
         if @tx.safe_wire?
           raise InvalidTransactionFormatError, 'transaction is too large' if bytes.bytesize > @tx.max_extra_size
 
-          payload = bytes.bytesize == signature_offset + 2 ? bytes : bytes.byteslice(0, signature_offset) << Transaction::NULL_BINARY
-          @tx.hash = Digest::Blake3.hexdigest(payload)
-        else
+          if compute_hash
+            payload = bytes.bytesize == signature_offset + 2 ? bytes : bytes.byteslice(0, signature_offset) << Transaction::NULL_BINARY
+            @tx.hash = Digest::Blake3.hexdigest(payload)
+          end
+        elsif compute_hash
           @tx.hash = SHA3::Digest::SHA3_256.hexdigest(bytes)
         end
         @tx.hex = bytes.unpack1('H*')

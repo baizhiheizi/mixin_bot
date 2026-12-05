@@ -532,8 +532,15 @@ module MixinBot
 
       def pin_bytes(pin)
         return MixinBot.utils.decode_key(pin) unless pin.is_a?(String)
+
+        if pin.length == 6
+          raise ArgumentError, 'legacy PIN must contain six digits' unless pin.match?(/\A[0-9]{6}\z/)
+
+          return pin
+        end
+
         return pin if pin.encoding == Encoding::BINARY && [32, 40, 64].include?(pin.bytesize)
-        return [pin].pack('H*') if pin.bytesize.even? && pin.match?(/\A\h+\z/) && !pin.match?(/\A\d{6}\z/)
+        return [pin].pack('H*') if pin.bytesize.even? && pin.match?(/\A\h+\z/)
 
         MixinBot.utils.decode_key(pin)
       end
