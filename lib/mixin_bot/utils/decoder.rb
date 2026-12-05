@@ -3,17 +3,34 @@
 module MixinBot
   module Utils
     module Decoder
+      RSA_HEADER = '-----BEGIN RSA PRIVATE KEY-----'
+
       def decode_key(key)
         return if key.blank?
 
-        if key.match?(/\A\h{64,}\z/i)
-          [key].pack('H*')
-        elsif key.match?(/^-----BEGIN RSA PRIVATE KEY-----/)
-          key.gsub('\\r\\n', "\n").gsub("\r\n", "\n")
-        elsif key.match?(/\d{6}/) || (key.size % 32).zero?
+        # Sniff text formats against whitespace-free copies so keys copied out
+        # of hand-crafted keystores (stray spaces, wrapped lines, trailing
+        # newlines) still decode; the raw-binary pass-through must keep
+        # checking the original string, since removing whitespace could
+        # change its size.
+        stripped = key.strip
+        compact = key.gsub(/\s+/, '')
+
+        if compact.match?(/\A\h{64,}\z/i)
+          [compact].pack('H*')
+        elsif stripped.start_with?(RSA_HEADER)
+          stripped.gsub('\\r\\n', "\n").gsub("\r\n", "\n")
+        elsif stripped.include?(RSA_HEADER)
+          # ::ArgumentError, matching the out-of-alphabet raise from
+          # Base64.urlsafe_decode64 below, so callers can rescue one class
+          # for every malformed text key.
+          raise ::ArgumentError, "text before the #{RSA_HEADER} header"
+        elsif compact.match?(/\A\d{6}\z/)
+          compact
+        elsif (key.size % 32).zero?
           key
         else
-          Base64.urlsafe_decode64 key
+          Base64.urlsafe_decode64 compact
         end
       end
 

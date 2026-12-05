@@ -89,5 +89,20 @@ module MixinBot
       assert_predicate config.proxy_config, :frozen?
       assert_equal 'http://127.0.0.1:7890', config.proxy_config.origin
     end
+
+    def test_whitespace_bearing_hex_server_public_key_still_converts_to_curve25519
+      # decode_key strips whitespace before sniffing hex, so the format check
+      # in server_public_key= must strip too: with a raw sniff a spaced or
+      # wrapped hex key decoded fine but skipped the Ed25519 → Curve25519
+      # conversion, and PIN/TIP encryption later derived a wrong shared key.
+      hex = OfflineConfig.server_public_key_hex
+      wrapped = hex.chars.each_slice(32).map(&:join).join("\n")
+      config = Configuration.new(server_public_key: wrapped)
+
+      assert_equal [hex].pack('H*'), config.server_public_key
+      assert_equal JOSE::JWA::Ed25519.pk_to_curve25519(config.server_public_key),
+                   config.server_public_key_curve25519
+      refute_equal config.server_public_key, config.server_public_key_curve25519
+    end
   end
 end
