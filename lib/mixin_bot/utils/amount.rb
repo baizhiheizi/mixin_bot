@@ -56,6 +56,31 @@ module MixinBot
         (value.to_d * (10**decimals)).floor
       end
 
+      SAFE_AMOUNT_PRECISION = 8
+      SAFE_AMOUNT_SCALE = 10**SAFE_AMOUNT_PRECISION
+
+      def safe_amount_units(amount)
+        value = BigDecimal(amount.to_s, exception: false)
+        raise ArgumentError, 'invalid Safe amount' unless value&.finite? && !value.negative?
+
+        _, digits, _, exponent = value.split
+        integer_digits = exponent + SAFE_AMOUNT_PRECISION
+        return 0 unless integer_digits.positive? && !value.zero?
+
+        digits.byteslice(0, integer_digits).ljust(integer_digits, '0').to_i
+      end
+
+      def format_safe_amount(units)
+        whole, fraction = units.divmod(SAFE_AMOUNT_SCALE)
+        return whole.to_s if fraction.zero?
+
+        "#{whole}.#{fraction.to_s.rjust(SAFE_AMOUNT_PRECISION, '0').sub(/0+\z/, '')}"
+      end
+
+      def safe_amount(amount)
+        format_safe_amount(safe_amount_units(amount))
+      end
+
       private
 
       def validated_amount_string(amount)

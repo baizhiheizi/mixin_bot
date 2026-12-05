@@ -90,16 +90,7 @@ module MixinBot
         entries: [@invoice_entry_one, @invoice_entry_two]
       )
       payload = Base64.urlsafe_decode64(invoice.address[3..])[...-4]
-      after_entries_count = 1 + 2 + invoice.recipient.payload.bytesize + 1
-
-      # an invoice may still end between entries
-      assert_equal [], MixinBot::Invoice.new(address: invoice_address(payload.byteslice(0, after_entries_count))).entries
-      after_first_entry = after_entries_count + @invoice_entry_one.encode_to(+''.b).bytesize
-
-      assert_equal [@invoice_entry_one.trace_id], MixinBot::Invoice.new(address: invoice_address(payload.byteslice(0, after_first_entry)))
-                                                                   .entries.map(&:trace_id)
-
-      ((1...payload.bytesize).to_a - [after_entries_count, after_first_entry]).each do |cut|
+      (1...payload.bytesize).each do |cut|
         address = invoice_address(payload.byteslice(0, cut))
 
         assert_raises(MixinBot::InvalidInvoiceFormatError, "payload cut to #{cut} bytes") { MixinBot::Invoice.new(address:) }

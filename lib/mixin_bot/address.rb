@@ -30,17 +30,17 @@ module MixinBot
       else
         @version = args[:version] || MIX_ADDRESS_VERSION
 
-        if args[:members].present?
-          @xin_members, @uuid_members = args[:members].partition do |member|
+        if args.key?(:members)
+          members = args[:members]
+          raise ArgumentError, 'members should be an array of addresses' unless members.is_a?(Array) && members.all?(String)
+
+          @xin_members, @uuid_members = members.partition do |member|
             member.start_with?(MAIN_ADDRESS_PREFIX)
           end
         else
           @uuid_members = args[:uuid_members] || []
           @xin_members = args[:xin_members] || []
         end
-
-        @uuid_members = @uuid_members.sort
-        @xin_members = @xin_members.sort
 
         @threshold = args[:threshold]
         encode
@@ -64,16 +64,7 @@ module MixinBot
 
     def request_or_generate_ghost_keys(output_index = 0, api: MixinBot.api)
       if xin_members.present?
-        key = MixinBot.utils.ed25519_keypair
-        gk = { 'mask' => key[0].unpack1('H*'), 'keys' => [] }
-        xin_members.each do |member|
-          payload = MixinBot.utils.parse_main_address(member)
-          spend_key = payload[0...32]
-          view_key = payload[-32..]
-          ghost = MixinBot.utils.derive_ghost_public_key(key[1], view_key, spend_key, output_index)
-          gk['keys'] << ghost.unpack1('H*')
-        end
-        gk
+        MixinBot.utils.generate_xin_ghost_keys(xin_members, output_index)
       else
         hint = SecureRandom.uuid
         api.create_safe_keys(
@@ -83,29 +74,18 @@ module MixinBot
     end
 
     def encode
-      raise ArgumentError, 'members should be an array' unless uuid_members.is_a?(Array) || xin_members.is_a?(Array)
-      raise ArgumentError, 'members should not be empty' if uuid_members.empty? && xin_members.empty?
-      raise ArgumentError, 'members length should less than 256' if uuid_members.length + xin_members.length > 255
+      raise ArgumentError, 'members should be an array' unless uuid_members.is_a?(Array) && xin_members.is_a?(Array)
+      raise ArgumentError, 'cannot mix UUID and XIN members' if uuid_members.present? && xin_members.present?
 
       member_count = uuid_members.length + xin_members.length
-      # UUID mix (Go NewUUIDMixAddress): threshold must be in 1..len(members).
-      # XIN-only mix (Go NewMainnetMixAddress): threshold may exceed member count (sparse), e.g. storage 1-of-64 style.
-      if uuid_members.present? && xin_members.empty?
-        raise ArgumentError, "invalid threshold: #{threshold}" unless threshold.positive? && threshold <= member_count
-      elsif xin_members.present? && uuid_members.empty?
-        raise ArgumentError, "invalid threshold: #{threshold}" unless threshold.positive?
-        raise ArgumentError, 'too many XIN members' if member_count > 64
-      elsif threshold > member_count
-        raise ArgumentError, "invalid threshold: #{threshold}"
-      end
+      validate_header(member_count, xin: xin_members.present?)
 
       payload = [version, threshold, member_count].pack('C*')
       uuid_members.each do |member|
-        packed = MixinBot::UUID.new(hex: member).packed
-        # a blank member would leave the payload short of what its count says
-        raise ArgumentError, 'invalid member: blank UUID' unless packed
+        valid = member.is_a?(String) && member.match?(/\A(?:\h{32}|\h{8}-\h{4}-\h{4}-\h{4}-\h{12})\z/)
+        raise ArgumentError, 'invalid member UUID' unless valid
 
-        payload << packed
+        payload << MixinBot::UUID.new(hex: member).packed
       end
       xin_members.each { |member| payload << MainAddress.new(address: member).public_key }
       self.payload = payload
@@ -136,33 +116,46 @@ module MixinBot
         self.address = "#{MIX_ADDRESS_PREFIX}#{data}"
       end
 
+      raise ArgumentError, 'invalid address, length invalid' if payload.bytesize < 3
+
       self.version = payload.getbyte(0)
-      raise ArgumentError, 'invalid address, version invalid' unless version.is_a?(Integer)
-
       self.threshold = payload.getbyte(1)
-      raise ArgumentError, 'invalid address, threshold invalid' unless threshold.is_a?(Integer)
-
       members_count = payload.getbyte(2)
-      raise ArgumentError, 'invalid address, members count invalid' unless members_count.is_a?(Integer)
-
-      members = payload[3..] || ''.b
-      if members.bytesize == members_count * UUID_ADDRESS_LENGTH
+      members = payload.byteslice(3..)
+      xin = members.bytesize == members_count * MAIN_ADDRESS_LENGTH
+      validate_header(members_count, xin:)
+      if xin
+        self.xin_members = Array.new(members_count) do |index|
+          key = members.byteslice(index * MAIN_ADDRESS_LENGTH, MAIN_ADDRESS_LENGTH)
+          MainAddress.new(public_key: key).address
+        end
+        self.uuid_members = []
+      elsif members.bytesize == members_count * UUID_ADDRESS_LENGTH
         self.uuid_members = Array.new(members_count) do |index|
           MixinBot::UUID.new(raw: members.byteslice(index * UUID_ADDRESS_LENGTH, UUID_ADDRESS_LENGTH)).unpacked
         end
         self.xin_members = []
       else
-        # as each_slice(64) did, a last member cut short by the payload is kept
-        xin_members = Array.new((members.bytesize + MAIN_ADDRESS_LENGTH - 1) / MAIN_ADDRESS_LENGTH) do |index|
-          MainAddress.new(public_key: members.byteslice(index * MAIN_ADDRESS_LENGTH, MAIN_ADDRESS_LENGTH)).address
-        end
-        self.xin_members = xin_members
-        self.uuid_members = []
+        raise ArgumentError, 'invalid address, member length invalid'
       end
+    end
+
+    private
+
+    def validate_header(member_count, xin:)
+      raise ArgumentError, 'invalid address version' unless version == MIX_ADDRESS_VERSION
+      raise ArgumentError, 'invalid address member count' unless member_count.between?(1, 64)
+
+      # Kernel storage uses a sparse XIN threshold of 64 with a single key.
+      return if threshold.is_a?(Integer) && threshold.between?(1, xin ? 255 : member_count)
+
+      raise ArgumentError, 'invalid address threshold'
     end
   end
 
   class MainAddress
+    STORAGE_ADDRESS = 'XINSwYaJPnKiwBWqXm4i3e3My9GKguReMRyB1sRSexeHcQ7V66RWsicAiR2dokcQ5kiJsfY5QbEjTcqRQRCxkEyENBaz4AeB'
+
     attr_accessor :public_key, :address
 
     def initialize(**args)
@@ -176,6 +169,8 @@ module MixinBot
     end
 
     def encode
+      raise ArgumentError, 'invalid XIN public key length' unless public_key.is_a?(String) && public_key.bytesize == MAIN_ADDRESS_LENGTH
+
       msg = MAIN_ADDRESS_PREFIX + public_key
       checksum = SHA3::Digest::SHA3_256.digest msg
       data = public_key + checksum[0...4]
@@ -189,6 +184,7 @@ module MixinBot
       raise ArgumentError, 'invalid address' unless address.start_with? MAIN_ADDRESS_PREFIX
 
       data = MixinBot::Utils::Base58.decode(address[MAIN_ADDRESS_PREFIX.length..])
+      raise ArgumentError, 'invalid XIN address length' unless data.bytesize == MAIN_ADDRESS_LENGTH + 4
 
       payload = data[...-4]
 
@@ -197,6 +193,7 @@ module MixinBot
 
       raise ArgumentError, 'invalid address' unless checksum[0...4] == data[-4..]
 
+      validate_public_key(payload)
       self.public_key = payload
 
       public_key
@@ -212,7 +209,16 @@ module MixinBot
       spend_key = MixinBot::Utils.shared_public_key(seed)
       view_key = MixinBot::Utils.shared_public_key(src)
 
-      MainAddress.new(public_key: spend_key + view_key)
+      new(public_key: spend_key + view_key)
+    end
+
+    private
+
+    def validate_public_key(key)
+      valid = key.is_a?(String) && key.bytesize == MAIN_ADDRESS_LENGTH &&
+              MixinBot.utils.valid_xin_point?(key.byteslice(0, 32)) &&
+              MixinBot.utils.valid_xin_point?(key.byteslice(32, 32))
+      raise ArgumentError, 'invalid XIN public key' unless valid
     end
   end
 end

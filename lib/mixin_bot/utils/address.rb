@@ -33,7 +33,7 @@ module MixinBot
         amount = kwargs[:amount]
 
         members = [members] if members.is_a? String
-        amount = format('%.8f', amount.to_d.to_r).gsub(/\.?0+$/, '')
+        amount = safe_amount(amount)
 
         {
           members:,

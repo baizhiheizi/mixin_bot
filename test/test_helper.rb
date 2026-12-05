@@ -100,4 +100,14 @@ class Minitest::Test
     end
     super
   end
+
+  private
+
+  def with_singleton_methods(target, **replacements)
+    originals = replacements.keys.to_h { |name| [name, target.method(name)] }
+    replacements.each { |name, replacement| target.define_singleton_method(name, replacement) }
+    yield
+  ensure
+    originals&.each { |name, method| target.define_singleton_method(name, method) }
+  end
 end

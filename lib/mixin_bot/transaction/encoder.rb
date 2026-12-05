@@ -15,6 +15,10 @@ module MixinBot
       end
 
       def encode
+        unless @tx.version.is_a?(Integer) && @tx.version.between?(Transaction::TX_VERSION, Transaction::SAFE_TX_VERSION)
+          raise InvalidTransactionFormatError, 'unsupported transaction version'
+        end
+
         raise InvalidTransactionFormatError, 'asset is required' if @tx.asset.blank?
         raise InvalidTransactionFormatError, 'inputs is required' if @tx.inputs.blank?
         raise InvalidTransactionFormatError, 'outputs is required' if @tx.outputs.blank?
@@ -22,43 +26,84 @@ module MixinBot
         bytes = +''.b
         bytes << Transaction::MAGIC_BINARY
         bytes << [0, @tx.version].pack('CC')
-        bytes << [@tx.asset].pack('H*')
+        bytes << fixed_hex(@tx.asset, 32)
 
         encode_inputs bytes
         encode_outputs bytes
         encode_references bytes if @tx.version >= Transaction::REFERENCES_TX_VERSION
 
         extra_bytes = @tx.extra.b
-        raise InvalidTransactionFormatError, 'extra is too long' if extra_bytes.bytesize > Transaction::MAX_EXTRA_SIZE
+        raise InvalidTransactionFormatError, 'extra is too long' if extra_bytes.bytesize > @tx.max_extra_size
 
         bytes << MixinBot.utils.pack_uint32(extra_bytes.bytesize)
         bytes << extra_bytes
-
+        signature_offset = bytes.bytesize
         if @tx.aggregated.nil?
           encode_signatures bytes
         else
           encode_aggregated_signature bytes
         end
 
-        @tx.hash = SHA3::Digest::SHA3_256.hexdigest bytes
+        if @tx.safe_wire?
+          raise InvalidTransactionFormatError, 'transaction is too large' if bytes.bytesize > @tx.max_extra_size
+
+          payload = bytes.bytesize == signature_offset + 2 ? bytes : bytes.byteslice(0, signature_offset) << Transaction::NULL_BINARY
+          @tx.hash = Digest::Blake3.hexdigest(payload)
+        else
+          @tx.hash = SHA3::Digest::SHA3_256.hexdigest(bytes)
+        end
         @tx.hex = bytes.unpack1('H*')
 
         @tx
+      end
+
+      def signature_bytes
+        bytes = +''.b
+        encode_signatures bytes
+        bytes
       end
 
       private
 
       # Appends +string+ preceded by its uint16 byte length.
       def append_uint16_sized(bytes, string)
+        exceeds_limit = @tx.safe_wire? && string.bytesize > Transaction::MAX_ENCODE_INT
+        raise InvalidTransactionFormatError, 'field exceeds uint16 capacity' if exceeds_limit
+
         bytes << MixinBot.utils.pack_uint16(string.bytesize)
         bytes << string
       end
 
+      def fixed_hex(value, size)
+        if @tx.safe_wire? && (!value.is_a?(String) || value.bytesize != size * 2 || !value.match?(/\A\h+\z/))
+          raise InvalidTransactionFormatError, "expected #{size} bytes of hex"
+        end
+
+        [value].pack('H*')
+      end
+
+      def wire_amount(amount)
+        return MixinBot.utils.pack_int((amount.to_d * 100_000_000).round) unless @tx.safe_wire?
+
+        integer = MixinBot.utils.safe_amount_units(amount)
+        integer.zero? ? ''.b : MixinBot.utils.pack_int(integer)
+      end
+
+      def append_count(bytes, size)
+        raise InvalidTransactionFormatError, 'too many items' if @tx.safe_wire? && size > Transaction::SAFE_SLICE_LIMIT
+
+        bytes << MixinBot.utils.pack_uint16(size)
+      end
+
       def encode_inputs(bytes)
-        bytes << MixinBot.utils.pack_uint16(@tx.inputs.size)
+        append_count bytes, @tx.inputs.size
 
         @tx.inputs.each do |input|
-          bytes << [input['hash']].pack('H*')
+          if @tx.safe_wire? && !input['index'].between?(0, Transaction::SAFE_INPUT_INDEX_LIMIT)
+            raise InvalidTransactionFormatError, 'invalid input index'
+          end
+
+          bytes << fixed_hex(input['hash'], 32)
           bytes << MixinBot.utils.pack_uint16(input['index'])
 
           genesis = input['genesis'] || ''
@@ -74,15 +119,16 @@ module MixinBot
           else
             bytes << Transaction::MAGIC_BINARY
 
-            bytes << [deposit['chain']].pack('H*')
+            bytes << fixed_hex(deposit['chain'], 32)
 
-            append_uint16_sized bytes, [deposit['asset']].pack('H*')
+            append_uint16_sized bytes, @tx.safe_wire? ? deposit['asset'].b : [deposit['asset']].pack('H*')
 
-            append_uint16_sized bytes, [deposit['transaction']].pack('H*')
+            append_uint16_sized bytes, @tx.safe_wire? ? deposit['transaction'].b : [deposit['transaction']].pack('H*')
 
             bytes << MixinBot.utils.pack_uint64(deposit['index'])
 
-            append_uint16_sized bytes, MixinBot.utils.bytes_of(deposit['amount']).pack('C*')
+            amount = @tx.safe_wire? ? wire_amount(deposit['amount']) : MixinBot.utils.bytes_of(deposit['amount']).pack('C*')
+            append_uint16_sized bytes, amount
           end
 
           mint = input['mint']
@@ -95,37 +141,43 @@ module MixinBot
             if group.empty?
               bytes << Transaction::NULL_BINARY
             else
-              append_uint16_sized bytes, [group].pack('H*')
+              append_uint16_sized bytes, @tx.safe_wire? ? group.b : [group].pack('H*')
             end
 
             bytes << MixinBot.utils.pack_uint64(mint['batch'])
 
-            append_uint16_sized bytes, MixinBot.utils.pack_int(mint['amount'])
+            append_uint16_sized bytes, @tx.safe_wire? ? wire_amount(mint['amount']) : MixinBot.utils.pack_int(mint['amount'])
           end
         end
       end
 
       def encode_outputs(bytes)
-        bytes << MixinBot.utils.pack_uint16(@tx.outputs.size)
+        append_count bytes, @tx.outputs.size
 
         @tx.outputs.each do |output|
           type = output['type'] || 0
           bytes << [0x00, type].pack('CC')
 
-          append_uint16_sized bytes, MixinBot.utils.pack_int((output['amount'].to_d * 1e8).round)
+          append_uint16_sized bytes, wire_amount(output['amount'])
 
-          bytes << MixinBot.utils.pack_uint16(output['keys'].size)
-          output['keys'].each do |key|
-            bytes << [key].pack('H*')
+          keys = @tx.safe_wire? ? output.fetch('keys', []) : output['keys']
+          append_count bytes, keys.size
+          keys.each do |key|
+            bytes << fixed_hex(key, 32)
           end
 
-          bytes << [output['mask']].pack('H*')
+          mask = output['mask']
+          bytes << (@tx.safe_wire? && mask.blank? ? ("\0".b * 32) : fixed_hex(mask, 32))
 
-          append_uint16_sized bytes, [output['script']].pack('H*')
+          append_uint16_sized bytes, [@tx.safe_wire? ? output['script'].to_s : output['script']].pack('H*')
 
           withdrawal = output['withdrawal']
           if withdrawal.nil?
             bytes << Transaction::NULL_BINARY
+          elsif @tx.safe_wire?
+            bytes << Transaction::MAGIC_BINARY
+            append_uint16_sized bytes, withdrawal['address'].to_s.b
+            append_uint16_sized bytes, withdrawal['tag'].to_s.b
           else
             bytes << Transaction::MAGIC_BINARY
 
@@ -153,10 +205,10 @@ module MixinBot
       def encode_references(bytes)
         references = Array(@tx.references)
 
-        bytes << MixinBot.utils.pack_uint16(references.size)
+        append_count bytes, references.size
 
         references.each do |reference|
-          bytes << [reference].pack('H*')
+          bytes << fixed_hex(reference, 32)
         end
       end
 
@@ -164,10 +216,12 @@ module MixinBot
         bytes << MixinBot.utils.pack_uint16(Transaction::MAX_ENCODE_INT)
         bytes << MixinBot.utils.pack_uint16(Transaction::AGGREGATED_SIGNATURE_PREFIX)
 
-        signature = [@tx.aggregated['signature']].pack('H*')
+        signature = fixed_hex(@tx.aggregated['signature'], 64)
         bytes << signature
 
         signers = @tx.aggregated['signers'] || []
+        raise ArgumentError, 'too many aggregated signers' if signers.size > Transaction::MAX_ENCODE_INT
+
         if signers.empty?
           bytes << Transaction::AGGREGATED_SIGNATURE_ORDINAY_MASK.first
           bytes << Transaction::NULL_BINARY
@@ -176,11 +230,12 @@ module MixinBot
 
         signers.each_with_index do |sig, i|
           raise ArgumentError, 'signers not sorted' if i.positive? && sig <= signers[i - 1]
-          raise ArgumentError, 'signers not sorted' if sig > Transaction::MAX_ENCODE_INT
+          raise ArgumentError, 'invalid signer index' unless sig.between?(0, Transaction::MAX_ENCODE_INT)
         end
 
         max = signers.last
-        if ((max / 8) + 1) > signature.bytesize
+        sparse_threshold = @tx.safe_wire? ? signers.size * 2 : signature.bytesize
+        if ((max / 8) + 1) > sparse_threshold
           bytes << Transaction::AGGREGATED_SIGNATURE_SPARSE_MASK.first
           bytes << MixinBot.utils.pack_uint16(signers.size)
           signers.each { |signer| bytes << MixinBot.utils.pack_uint16(signer) }
@@ -203,7 +258,9 @@ module MixinBot
             0
           end
 
-        raise ArgumentError, 'signatures overflow' if sl == Transaction::MAX_ENCODE_INT
+        if sl >= Transaction::MAX_ENCODE_INT || (@tx.safe_wire? && sl > Transaction::SAFE_SLICE_LIMIT)
+          raise ArgumentError, 'signatures overflow'
+        end
 
         bytes << MixinBot.utils.pack_uint16(sl)
 
@@ -212,7 +269,11 @@ module MixinBot
             bytes << MixinBot.utils.pack_uint16(signature.keys.size)
 
             signature.keys.sort.each do |key|
-              signature_bytes = [signature[key]].pack('H*')
+              if @tx.safe_wire? && (!key.is_a?(Integer) || !key.between?(0, Transaction::MAX_ENCODE_INT))
+                raise ArgumentError, 'invalid signature index'
+              end
+
+              signature_bytes = fixed_hex(signature[key], 64)
               raise ArgumentError, 'Signature should be 64 bytes' if signature_bytes.bytesize != 64
 
               bytes << MixinBot.utils.pack_uint16(key)

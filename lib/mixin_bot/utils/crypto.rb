@@ -28,6 +28,8 @@ module MixinBot
     # This provides quantum-resistant security with compact signatures.
     #
     module Crypto
+      PIN_ITERATOR_LOCK = Mutex.new
+      private_constant :PIN_ITERATOR_LOCK
       ##
       # Generates a JWT access token for API authentication.
       #
@@ -227,6 +229,15 @@ module MixinBot
         Sodium.x25519(scalar, point) || JOSE::JWA::X25519.shared_secret(point, scalar)
       end
 
+      def message_shared_key(scalar, point)
+        raise ArgumentError, 'invalid Curve25519 public key' unless point.bytesize == 32
+
+        # RFC 7748 masks the high bit of u, as the Go X25519 implementation does.
+        high = point.getbyte(31)
+        point = point.dup.tap { |bytes| bytes.setbyte(31, high & 127) } if high >= 128
+        x25519(scalar, point)
+      end
+
       ##
       # Derives a public key from a private key.
       #
@@ -256,10 +267,10 @@ module MixinBot
       end
 
       def sign(msg, key:)
-        msg = Digest::Blake3.digest msg
+        sign_transaction_hash(Digest::Blake3.digest(msg), key:, public_key: shared_public_key(key))
+      end
 
-        pub = shared_public_key key
-
+      def sign_transaction_hash(msg, key:, public_key:)
         y_scalar = scalar_from_bytes key
 
         key_digest = Digest::SHA512.digest key
@@ -269,7 +280,7 @@ module MixinBot
 
         r_point = ed25519_base_mult z_scalar.x.to_i
 
-        hram_digest = Digest::SHA512.digest(r_point + pub + msg)
+        hram_digest = Digest::SHA512.digest(r_point + public_key + msg)
 
         x_scalar = scalar_from_bytes hram_digest[...64]
 
@@ -403,67 +414,78 @@ module MixinBot
 
       # decrypt the encrpted pin, just for test
       def decrypt_pin(msg, shared_key:)
-        msg = Base64.urlsafe_decode64 msg
-        iv = msg[0..15]
-        cipher = msg[16..47]
-        alg = 'AES-256-CBC'
-        decode_cipher = OpenSSL::Cipher.new(alg)
-        decode_cipher.decrypt
-        decode_cipher.iv = iv
+        msg = Base64.urlsafe_decode64(msg)
+        decode_cipher = OpenSSL::Cipher.new('AES-256-CBC').decrypt
+        decode_cipher.iv = msg.byteslice(0, 16)
         decode_cipher.key = shared_key
-        decode_cipher.update(cipher)
+        decode_cipher.update(msg.byteslice(16..)) + decode_cipher.final
       end
 
-      # use timestamp(timestamp) for iterator as default: must be bigger than the previous,
-      # the first time must be greater than 0. After a new session created, it will be reset to 0.
       def encrypt_pin(pin, **kwargs)
-        pin = MixinBot.utils.decode_key pin
+        pin = pin_bytes(pin)
 
         shared_key = kwargs[:shared_key]
         raise ArgumentError, 'shared_key is required' if shared_key.blank?
+        raise ArgumentError, 'pin is required' if pin.blank?
 
-        iterator ||= kwargs[:iterator] || Time.now.utc.to_i
-        tszero = iterator % 0x100
-        tsone = (iterator % 0x10000) >> 8
-        tstwo = (iterator % 0x1000000) >> 16
-        tsthree = (iterator % 0x100000000) >> 24
-        tsstring = "#{tszero.chr}#{tsone.chr}#{tstwo.chr}#{tsthree.chr}\u0000\u0000\u0000\u0000"
-        encrypt_content = pin + tsstring + tsstring
-        pad_count = 16 - (encrypt_content.length % 16)
-        padded_content =
-          if pad_count.positive?
-            encrypt_content + (pad_count.chr * pad_count)
-          else
-            encrypt_content
-          end
+        now = Time.now
+        iterator = kwargs[:iterator]
+        iterator ||= PIN_ITERATOR_LOCK.synchronize do
+          @pin_iterator = [((now.to_i * 1_000_000_000) + now.nsec), @pin_iterator.to_i + 1].max
+        end
+        raise ArgumentError, 'invalid PIN iterator' unless iterator.is_a?(Integer) && iterator.between?(1, (1 << 64) - 1)
 
-        alg = 'AES-256-CBC'
-        aes = OpenSSL::Cipher.new(alg)
-        iv = OpenSSL::Cipher.new(alg).random_iv
-        aes.encrypt
+        plaintext = pin.b + [now.to_i, iterator].pack('Q<2')
+        aes = OpenSSL::Cipher.new('AES-256-CBC').encrypt
         aes.key = shared_key
+        iv = aes.random_iv
         aes.iv = iv
-        cipher = aes.update(padded_content)
-        msg = iv + cipher
-        Base64.urlsafe_encode64 msg, padding: false
+        Base64.urlsafe_encode64(iv + aes.update(plaintext) + aes.final, padding: false)
       end
 
       def tip_public_key(key, counter: 0)
         raise ArgumentError, 'invalid key' if key.size < 32
 
-        (key[0...32].bytes + MixinBot::Utils.encode_uint64(counter + 1)).pack('c*').unpack1('H*')
+        (key.byteslice(0, 32).b + MixinBot::Utils.pack_uint64(counter + 1)).unpack1('H*')
       end
 
       def hash_scalar(pkey, output_index)
-        tmp = [output_index].pack('Q<').reverse
+        raise ArgumentError, 'invalid ghost output index' unless output_index.is_a?(Integer) && output_index.between?(0, (1 << 64) - 1)
+
+        tmp = +''.b
+        while output_index >= 128
+          tmp << ((output_index & 127) | 128)
+          output_index >>= 7
+        end
+        tmp << output_index
 
         hash1 = Digest::Blake3.digest(pkey + tmp)
         hash2 = Digest::Blake3.digest hash1
 
-        hash3 = Digest::Blake3.digest(hash1 + hash2)
+        scalar = scalar_from_bytes(hash1 + hash2).to_bytes(256)
+        hash3 = Digest::Blake3.digest(scalar)
         hash4 = Digest::Blake3.digest hash3
 
         hash3 + hash4
+      end
+
+      def generate_xin_ghost_keys(members, index)
+        scalar = scalar_from_bytes(SecureRandom.random_bytes(64)).to_bytes(256)
+        keys = members.map do |member|
+          payload = parse_main_address(member)
+          derive_ghost_public_key(scalar, payload.byteslice(32, 32), payload.byteslice(0, 32), index).unpack1('H*')
+        end
+        { 'mask' => shared_public_key(scalar).unpack1('H*'), 'keys' => keys }
+      end
+
+      def valid_xin_point?(encoded)
+        point = JOSE::JWA::Edwards25519Point.stdbase.decode(encoded) unless Sodium::CORE
+        return Sodium.ed25519_point?(encoded) if Sodium::CORE
+
+        point.encode == encoded && encoded != Sodium::IDENTITY &&
+          (point * JOSE::JWA::Edwards25519Point::L).encode == Sodium::IDENTITY
+      rescue ::ArgumentError, OpenSSL::BNError
+        false
       end
 
       def multiply_keys(public_key:, private_key:)
@@ -503,10 +525,18 @@ module MixinBot
         x_scalar = scalar_from_bytes x
         y_scalar = scalar_from_bytes spend_key
 
-        (x_scalar + y_scalar).to_bytes(32)
+        (x_scalar + y_scalar).to_bytes(256)
       end
 
       private
+
+      def pin_bytes(pin)
+        return MixinBot.utils.decode_key(pin) unless pin.is_a?(String)
+        return pin if pin.encoding == Encoding::BINARY && [32, 40, 64].include?(pin.bytesize)
+        return [pin].pack('H*') if pin.bytesize.even? && pin.match?(/\A\h+\z/) && !pin.match?(/\A\d{6}\z/)
+
+        MixinBot.utils.decode_key(pin)
+      end
 
       # scalar * B as a compressed point
       def ed25519_base_mult(scalar)

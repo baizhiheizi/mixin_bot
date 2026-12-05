@@ -29,7 +29,7 @@ module MixinBot::Utils
       assert MixinBot.utils.parse_mix_address(mix_address2)[:members] == [user_id2]
     end
 
-    def test_utils_members_order_do_not_affect_mix_address
+    def test_utils_preserve_mix_address_member_order
       user_id = TEST_UID
       user_id2 = TEST_UID_2
       mix_address = MixinBot.utils.build_mix_address(
@@ -40,7 +40,7 @@ module MixinBot::Utils
         members: [user_id2, user_id],
         threshold: 1
       )
-      assert mix_address == mix_address2
+      refute_equal mix_address, mix_address2
     end
   end
 end

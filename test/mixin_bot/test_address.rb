@@ -27,7 +27,7 @@ module MixinBot
       assert_equal mix_address.threshold, 1
     end
 
-    def test_members_order_do_not_affect_mix_address
+    def test_mix_address_preserves_member_order
       mix_address = MixinBot::MixAddress.new(
         members: [TEST_UID, TEST_UID_2],
         threshold: 1
@@ -36,23 +36,22 @@ module MixinBot
         members: [TEST_UID_2, TEST_UID],
         threshold: 1
       )
-      assert_equal mix_address.address, mix_address2.address
+      refute_equal mix_address.address, mix_address2.address
+      assert_equal [TEST_UID_2, TEST_UID], MixinBot::MixAddress.parse(mix_address2.address).uuid_members
     end
 
     def test_burning_address
       assert_equal MixinBot::MainAddress.burning_address.address, @burning_address
     end
 
-    def test_decode_main_address
+    def test_decode_rejects_a_short_main_address
       address = 'XIN8L6RQuLGR92XLJpN9YeXermg5jAqLQbZnD8DAdovAg1hmB2FP'
-      public_key = Base64.urlsafe_decode64('EKRPniKZqVHyj-fq2HrdcQe1rsBVV9xKQKphpW18lds')
-      main_address = MixinBot::MainAddress.new(address:)
-      assert_equal main_address.public_key, public_key
+      assert_raises(MixinBot::ArgumentError) { MixinBot::MainAddress.new(address:) }
     end
 
     def test_encode_and_decode_main_address
-      address = 'XIN8L6RQuLGR92XLJpN9YeXermg5jAqLQbZnD8DAdovAg1hmB2FP'
-      public_key = Base64.urlsafe_decode64('EKRPniKZqVHyj-fq2HrdcQe1rsBVV9xKQKphpW18lds')
+      address = MixinBot::MainAddress::STORAGE_ADDRESS
+      public_key = MixinBot::MainAddress.new(address:).public_key
 
       main_address = MixinBot::MainAddress.new(public_key:)
       assert_equal main_address.address, address
@@ -65,20 +64,20 @@ module MixinBot
       assert_equal [TEST_UID], MixinBot::MixAddress.new('address' => mix_address.address).uuid_members
     end
 
-    def test_leading_zero_bytes_survive_a_round_trip
+    def test_rejects_an_xin_address_with_an_invalid_point
       public_key = ("\0".b * 32) + ("\x03".b * 32)
 
       address = MixinBot::MainAddress.new(public_key:).address
 
       assert_equal 'XIN111111111111111111111111111111112Kw2XL8QVSQHwJYKpWLktaxtwKuz7iYF5pqcauUHpmctHfQQb', address
-      assert_equal public_key, MixinBot::MainAddress.new(address:).public_key
+      assert_raises(MixinBot::ArgumentError) { MixinBot::MainAddress.new(address:) }
     end
 
     # It used to write an address whose member count no member list matched.
     def test_blank_uuid_member_is_rejected
       error = assert_raises(MixinBot::ArgumentError) { MixinBot::MixAddress.new(members: ['', TEST_UID], threshold: 1) }
 
-      assert_equal 'invalid member: blank UUID', error.message
+      assert_equal 'invalid member UUID', error.message
     end
 
     def test_payload_shorter_than_its_header_is_rejected

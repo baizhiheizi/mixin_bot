@@ -4,6 +4,8 @@ module MixinBot
   class Invoice
     INVOICE_PREFIX = 'MIN'
     INVOICE_VERSION = 0x00
+    MAX_RECIPIENT_BYTES = 1024
+    MAX_ENTRIES = 128
 
     attr_accessor :version, :recipient, :entries, :address
 
@@ -31,21 +33,21 @@ module MixinBot
     end
 
     def encode
-      # Start with empty payload
-      payload = +''.b
+      raise InvalidInvoiceFormatError, 'invalid invoice version' unless version == INVOICE_VERSION
 
-      # Add version
-      payload << MixinBot.utils.pack_int(version)
-
-      # Add recipient - ensure we're using the raw payload bytes
+      payload = +''.b << version
       recipient_bytes = recipient.payload
       recipient_bytes = recipient_bytes.pack('C*') unless recipient_bytes.is_a?(String)
+      raise InvalidInvoiceFormatError, 'invoice recipient is too large' if recipient_bytes.bytesize > MAX_RECIPIENT_BYTES
+
       payload << MixinBot.utils.pack_uint16(recipient_bytes.bytesize)
       payload << recipient_bytes
 
-      # Add entries
-      payload << MixinBot.utils.pack_int(entries.size)
-      entries.each do |entry|
+      raise InvalidInvoiceFormatError, 'too many invoice entries' if entries.size > MAX_ENTRIES
+
+      payload << entries.size
+      entries.each_with_index do |entry, index|
+        entry.validate_index_references(index)
         entry.encode_to payload
       end
 
@@ -77,24 +79,29 @@ module MixinBot
 
       # Read recipient with proper size handling
       recipient_size = cursor.read_uint16
+      raise InvalidInvoiceFormatError, 'invoice recipient is too large' if recipient_size > MAX_RECIPIENT_BYTES
+
       self.recipient = MixinBot::MixAddress.new(payload: cursor.read(recipient_size))
 
-      # decode entries
-      entries_size = cursor.read_int(1)
-      entries = []
-      entries_size.times do
-        next if cursor.empty?
+      entries_size = cursor.read_uint8
+      raise InvalidInvoiceFormatError, 'too many invoice entries' if entries_size > MAX_ENTRIES
 
-        entries << InvoiceEntry.decode_from(cursor)
+      self.entries = Array.new(entries_size) do |index|
+        entry = InvoiceEntry.decode_from(cursor)
+        entry.validate_index_references(index)
+        entry
       end
+      raise InvalidInvoiceFormatError, 'trailing invoice bytes' unless cursor.empty?
 
-      self.entries = entries
-    rescue MixinBot::ArgumentError => e
+      entries
+    rescue MixinBot::ArgumentError, ::ArgumentError => e
       raise MixinBot::InvalidInvoiceFormatError, "invalid invoice payload: #{e.message}"
     end
   end
 
   class InvoiceEntry
+    MAX_REFERENCES = 16
+    MAX_AMOUNT_BYTES = 128
     attr_accessor :trace_id, :asset_id, :amount, :extra, :index_references, :hash_references
 
     def initialize(**args)
@@ -102,7 +109,9 @@ module MixinBot
 
       @trace_id = args[:trace_id]
       @asset_id = args[:asset_id]
-      @amount = args[:amount].to_d
+      @amount = BigDecimal(args[:amount].to_s, exception: false)
+      raise InvalidInvoiceFormatError, 'invalid invoice amount' unless @amount&.finite? && !@amount.negative?
+
       @extra = args[:extra]
       @index_references = args[:index_references]
       @hash_references = args[:hash_references]
@@ -124,30 +133,49 @@ module MixinBot
     # @return [String] +buffer+
     #
     def encode_to(buffer)
-      buffer << MixinBot::UUID.new(hex: trace_id).packed
-      buffer << MixinBot::UUID.new(hex: asset_id).packed
+      [trace_id, asset_id].each do |id|
+        unless id.is_a?(String) && id.match?(/\A(?:\h{32}|\h{8}-\h{4}-\h{4}-\h{4}-\h{12})\z/)
+          raise InvalidInvoiceFormatError, 'invalid invoice entry UUID'
+        end
 
-      amount_string = amount.to_d.to_s('F')
-      buffer << MixinBot.utils.pack_int(amount_string.bytesize)
-      buffer << amount_string
+        buffer << MixinBot::UUID.new(hex: id).packed
+      end
+
+      whole, fraction = MixinBot.utils.safe_amount(amount).split('.', 2)
+      amount_string = "#{whole}.#{fraction.to_s.ljust(8, '0')}"
+      raise InvalidInvoiceFormatError, 'invoice amount is too large' if amount_string.bytesize > MAX_AMOUNT_BYTES
+
+      buffer << amount_string.bytesize << amount_string
+
+      raise InvalidInvoiceFormatError, 'invoice extra is too large' if extra.bytesize > 65_535
 
       buffer << MixinBot.utils.pack_uint16(extra.bytesize)
       buffer << extra.b
 
       references_count = (index_references || []).size + (hash_references || []).size
-      buffer << MixinBot.utils.pack_int(references_count)
+      raise InvalidInvoiceFormatError, 'too many invoice references' if references_count > MAX_REFERENCES
+
+      validate_index_references(256)
+      buffer << references_count
 
       index_references&.each do |index|
-        buffer << MixinBot.utils.pack_int(1)
-        buffer << MixinBot.utils.pack_int(index)
+        buffer << 1 << index
       end
 
       hash_references&.each do |hash|
-        buffer << MixinBot.utils.pack_int(0)
+        raise InvalidInvoiceFormatError, 'invalid invoice hash reference' unless hash.is_a?(String) && hash.match?(/\A\h{64}\z/)
+
+        buffer << 0
         buffer << [hash].pack('H*')
       end
 
       buffer
+    end
+
+    def validate_index_references(entry_index)
+      return if (index_references || []).all? { |reference| reference.is_a?(Integer) && reference.between?(0, entry_index - 1) }
+
+      raise InvalidInvoiceFormatError, 'invoice index reference must point to a previous entry'
     end
 
     ##
@@ -160,13 +188,18 @@ module MixinBot
       trace_id = MixinBot::UUID.new(raw: cursor.read(16)).unpacked
       asset_id = MixinBot::UUID.new(raw: cursor.read(16)).unpacked
 
-      amount_size = cursor.read_int(1)
-      amount = cursor.read(amount_size).to_d
+      amount_size = cursor.read_uint8
+      raise InvalidInvoiceFormatError, 'invalid invoice amount size' unless amount_size.between?(1, MAX_AMOUNT_BYTES)
 
-      extra_size = cursor.read_int(2)
+      amount = BigDecimal(cursor.read(amount_size), exception: false)
+      raise InvalidInvoiceFormatError, 'invalid invoice amount' unless amount&.finite? && !amount.negative?
+
+      extra_size = cursor.read_uint16
       extra = cursor.read(extra_size)
 
-      references_count = cursor.read_int(1)
+      references_count = cursor.read_uint8
+      raise InvalidInvoiceFormatError, 'too many invoice references' if references_count > MAX_REFERENCES
+
       hash_references = []
       index_references = []
 

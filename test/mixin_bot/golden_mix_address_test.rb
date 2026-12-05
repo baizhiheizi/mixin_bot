@@ -36,8 +36,7 @@ module MixinBot
         h = MixinBot.utils.parse_mix_address(mix)
         assert_equal ma.threshold, h[:threshold]
         assert_equal (ma.uuid_members + ma.xin_members), h[:members]
-        # Utils.build_mix_address sorts UUID/XIN member strings for a canonical encoding, so it
-        # cannot round-trip every Go-generated MIX payload (e.g. duplicate UUID orderings).
+        assert_equal mix, MixinBot.utils.build_mix_address(members: h[:members], threshold: h[:threshold]) if ma.uuid_members.present?
       end
     end
   end
