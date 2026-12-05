@@ -71,7 +71,7 @@ module MixinBot
       # preceded the header; such a key now raises instead of being silently
       # passed through or decoded to garbage.
       key = "junk\n-----BEGIN RSA PRIVATE KEY-----\nabc"
-      error = assert_raises(MixinBot::ArgumentError) { MixinBot.utils.decode_key(key) }
+      error = assert_raises(::ArgumentError) { MixinBot.utils.decode_key(key) }
       assert_includes error.message, 'text before the -----BEGIN RSA PRIVATE KEY----- header'
     end
 

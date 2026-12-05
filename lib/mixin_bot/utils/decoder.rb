@@ -21,7 +21,10 @@ module MixinBot
         elsif stripped.start_with?(RSA_HEADER)
           stripped.gsub('\\r\\n', "\n").gsub("\r\n", "\n")
         elsif stripped.include?(RSA_HEADER)
-          raise ArgumentError, "text before the #{RSA_HEADER} header"
+          # ::ArgumentError, matching the out-of-alphabet raise from
+          # Base64.urlsafe_decode64 below, so callers can rescue one class
+          # for every malformed text key.
+          raise ::ArgumentError, "text before the #{RSA_HEADER} header"
         elsif compact.match?(/\A\d{6}\z/)
           compact
         elsif (key.size % 32).zero?

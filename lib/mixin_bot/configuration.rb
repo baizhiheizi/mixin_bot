@@ -174,9 +174,11 @@ module MixinBot
       return if key.blank?
 
       @server_public_key = decode_key key
-      # HEX encoded
+      # HEX encoded — sniff the whitespace-stripped copy so the classification
+      # matches +decode_key+, which accepts hex keys with stray spaces or
+      # wrapped lines; a raw sniff would skip the Curve25519 conversion.
       @server_public_key_curve25519 =
-        if key.match?(/\A\h{32,}\z/i)
+        if key.gsub(/\s+/, '').match?(/\A\h{32,}\z/i)
           JOSE::JWA::Ed25519.pk_to_curve25519 @server_public_key
         else
           server_public_key
