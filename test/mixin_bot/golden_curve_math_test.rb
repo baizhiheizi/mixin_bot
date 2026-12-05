@@ -337,6 +337,42 @@ module MixinBot
       assert_nil sodium.ed25519_add("\0".b * 32, "\0".b * 32)
     end
 
+    # The noclamp multiplications refuse a product that is the identity, which
+    # is what a scalar that is a multiple of L multiplies to; the gem answers
+    # those itself rather than falling back to the pure-Ruby curve math.
+    def test_a_zero_scalar_multiplies_to_the_identity
+      sodium = MixinBot::Utils.const_get(:Sodium)
+      base = JOSE::JWA::Edwards25519Point.stdbase
+      order = JOSE::JWA::Edwards25519Point::L
+      point = (base * 12_345).encode
+      identity = (base * 0).encode
+
+      [0, order, 2 * order].each do |scalar|
+        assert_equal identity, sodium.ed25519_base_mult(scalar), "base mult #{scalar}"
+        assert_equal identity, sodium.ed25519_point_mult(point, scalar), "point mult #{scalar}"
+      end
+
+      # a point libsodium does not multiply stays refused, zero scalar or not
+      assert_nil sodium.ed25519_point_mult("\0".b * 32, 0)
+      assert_nil sodium.ed25519_point_mult("\0".b * 32, order)
+    end
+
+    # +other_is_valid+ is for a point the gem produced itself: only the first
+    # operand is checked, and a low-order one is still refused.
+    def test_ed25519_add_trusts_a_point_the_gem_produced
+      sodium = MixinBot::Utils.const_get(:Sodium)
+      base = JOSE::JWA::Edwards25519Point.stdbase
+      point = (base * 12_345).encode
+      other = (base * 67_890).encode
+
+      assert_equal (base.decode(point) + base.decode(other)).encode, sodium.ed25519_add(point, other, other_is_valid: true)
+      assert_nil sodium.ed25519_add("\0".b * 32, other, other_is_valid: true)
+
+      # the identity, which ed25519_base_mult returns for a zero scalar, adds as the identity
+      identity = sodium.ed25519_base_mult(0)
+      assert_equal point, sodium.ed25519_add(point, identity, other_is_valid: true)
+    end
+
     private
 
     def unhex(string)

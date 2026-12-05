@@ -22,6 +22,8 @@ ROUNDS = Integer(ENV.fetch('ROUNDS', 5))
 ASSET = Digest::SHA256.hexdigest('benchmark asset') # 32 undashed hex bytes, as the transaction encoder wants it
 UID = '7ed9292d-7c95-4333-aa48-a8c640064186'
 OTHER_UID = 'a67c6e87-1c9e-4a1c-b81c-47a9f4f1bff1'
+# a scalar below L, as every scalar the gem passes is
+SCALAR = 12_345_678_901_234_567_890
 
 def hex(bytes)
   bytes.unpack1('H*')
@@ -111,6 +113,15 @@ sign_safe_transaction = MixinBot::API::Transaction.instance_method(:sign_safe_tr
 
 loaded = $LOADED_FEATURES.grep(%r{/mixin_bot\.rb$}).first
 puts "ruby #{RUBY_VERSION} | mixin_bot #{MixinBot::VERSION} | #{loaded} | min of #{ROUNDS} x #{ITERATIONS}"
+puts '-- libsodium primitives --'
+sodium = MixinBot::Utils.const_get(:Sodium)
+report('Sodium.ed25519_base_mult') { sodium.ed25519_base_mult(SCALAR) }
+report('Sodium.ed25519_point_mult') { sodium.ed25519_point_mult(alice[0], SCALAR) }
+report('Sodium.ed25519_add') { sodium.ed25519_add(alice[0], bob[0]) }
+# the trusted-operand form exists from the noclamp change on
+if sodium.method(:ed25519_add).parameters.map(&:last).include?(:other_is_valid)
+  report('Sodium.ed25519_add (other_is_valid:)') { sodium.ed25519_add(alice[0], bob[0], other_is_valid: true) }
+end
 puts '-- Curve arithmetic --'
 report('ed25519_keypair(seed)') { ed25519_keypair(alice_seed) }
 report('ed25519_keypair') { ed25519_keypair }

@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+# dev-only: the oracle this gem's own Base58 is checked against
+require 'base58'
 
 module MixinBot
   # The base58 of Mixin addresses, against the base58 gem whose per-digit big

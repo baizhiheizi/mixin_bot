@@ -33,8 +33,7 @@ Gem::Specification.new do |s|
   s.add_dependency 'async', '~> 2.0'
   s.add_dependency 'async-websocket', '~> 0.30'
   s.add_dependency 'awesome_print', '~> 1.8'
-  s.add_dependency 'base58', '~> 0.2'
-  s.add_dependency 'bcrypt', '~> 3.1'
+  # activesupport's core_ext/benchmark requires it, and it is not a default gem on Ruby 4.
   s.add_dependency 'benchmark', '>= 0.4'
   s.add_dependency 'blake3-rb', '~> 1.5'
   s.add_dependency 'cli-ui', '~> 2.2'
@@ -45,7 +44,6 @@ Gem::Specification.new do |s|
   s.add_dependency 'faraday-retry', '~> 2'
   s.add_dependency 'faye-websocket', '~> 0.11'
   s.add_dependency 'jose', '~> 1.1'
-  s.add_dependency 'msgpack', '~> 1.3'
   s.add_dependency 'rbnacl', '~> 7.1'
   s.add_dependency 'sha3', '~> 2.2'
   s.add_dependency 'thor', '~> 1.0'

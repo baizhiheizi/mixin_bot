@@ -85,15 +85,41 @@ module MixinBot
         if private_key.blank?
           raise ConfigurationNotValidError, 'private_key is required'
         elsif private_key.size == 64
-          jwk = JOSE::JWK.from_okp [:Ed25519, private_key]
-          jws = JOSE::JWS.from({ 'alg' => 'EdDSA' })
+          ed25519_jwt(payload, private_key) || begin
+            jwk = JOSE::JWK.from_okp [:Ed25519, private_key]
+            jws = JOSE::JWS.from({ 'alg' => 'EdDSA' })
+            JOSE::JWT.sign(jwk, jws, JOSE::JWT.from(payload)).compact
+          end
         else
           jwk = JOSE::JWK.from_pem private_key
           jws = JOSE::JWS.from({ 'alg' => 'RS512' })
+          jwt = JOSE::JWT.from payload
+          JOSE::JWT.sign(jwk, jws, jwt).compact
         end
+      end
 
-        jwt = JOSE::JWT.from payload
-        JOSE::JWT.sign(jwk, jws, jwt).compact
+      ##
+      # The compact JWS that JOSE::JWT.sign produced for an Ed25519 key, signed
+      # through libsodium instead: JOSE's protected header (it adds +typ+),
+      # the claims sorted by name, and the Ed25519 signature over
+      # <tt>header.claims</tt>. Byte for byte what the JOSE call returned, for
+      # the same payload and key.
+      #
+      # @param payload [Hash] the JWT claims
+      # @param signing_key [String] 64-byte Ed25519 signing key
+      # @return [String, nil] the token, or nil for a key libsodium does not sign with
+      #
+      ED25519_JWT_HEADER = Base64.urlsafe_encode64('{"alg":"EdDSA","typ":"JWT"}', padding: false).freeze
+
+      def ed25519_jwt(payload, signing_key)
+        claims = Base64.urlsafe_encode64(JSON.generate(payload.sort.to_h), padding: false)
+        signing_input = "#{ED25519_JWT_HEADER}.#{claims}"
+        # libsodium only, so that a key it does not sign with leaves the token
+        # to the JOSE path instead of raising here
+        signature = Sodium.ed25519_sign(signing_input, signing_key)
+        return unless signature
+
+        "#{signing_input}.#{Base64.urlsafe_encode64(signature, padding: false)}"
       end
 
       ##
@@ -441,15 +467,16 @@ module MixinBot
       end
 
       def multiply_keys(public_key:, private_key:)
-        scalar = scalar_from_bytes(private_key).x.to_i if Sodium.ed25519_point?(public_key)
+        scalar = scalar_from_bytes(private_key).x.to_i
 
-        if scalar && (product = Sodium.ed25519_point_mult(public_key, scalar))
-          return product
-        end
+        # libsodium multiplies a canonical, on-curve point that is not of low
+        # order, and checks the point itself.
+        product = Sodium.ed25519_point_mult(public_key, scalar)
+        return product if product
 
         # Not a point libsodium multiplies: JOSE raises for an invalid one and
         # multiplies a low-order point itself.
-        (JOSE::JWA::Edwards25519Point.stdbase.decode(public_key) * scalar_from_bytes(private_key).x.to_i).encode
+        (JOSE::JWA::Edwards25519Point.stdbase.decode(public_key) * scalar).encode
       end
 
       def derive_ghost_public_key(private_key, view_key, spend_key, index)
@@ -459,8 +486,9 @@ module MixinBot
 
         p2 = ed25519_base_mult scalar_from_bytes(x).x.to_i
 
+        # +p2+ is a point this gem produced, so only +spend_key+ is checked.
         # Not a point libsodium adds to: JOSE decodes and adds it as before.
-        Sodium.ed25519_add(spend_key, p2) || begin
+        Sodium.ed25519_add(spend_key, p2, other_is_valid: true) || begin
           base = JOSE::JWA::Edwards25519Point.stdbase
           point = base.decode(spend_key) + (base * scalar_from_bytes(x).x.to_i)
           point.encode

@@ -16,17 +16,16 @@ module MixinBot
     # libsodium accepts, and nil for anything else, so that the caller can
     # fall back to the JOSE code, which then computes or raises exactly as it
     # always did. What libsodium refuses: low-order and non-canonical points,
-    # and for X25519 a shared secret of all zeros (JOSE raises there).
+    # a shared secret of all zeros, and a product that is the identity point.
     #
-    # Only public libsodium functions are bound. Its scalar multiplication
-    # functions clamp the scalar (clear its low 3 bits, set bit 254), so a
-    # scalar below 2**254 is split as
-    #
-    #   a * P = ((a & ~7) | 2**254) * P  -  2**254 * P  +  (a & 7) * P
-    #
-    # in which the first scalar is one that clamping leaves unchanged. Every
-    # scalar the gem passes is reduced modulo L (and L < 2**253), so that
-    # covers all of them; a wider one is left to the JOSE code.
+    # Only public libsodium functions are bound. The scalar multiplications use
+    # the *noclamp* variants (libsodium >= 1.0.18), which take the scalar as it
+    # is — every scalar the gem passes is reduced modulo L, so there is nothing
+    # to clamp — and which validate their point argument themselves, so a
+    # caller does not have to pay for a separate check. What they refuse, they
+    # refuse for the same reason `crypto_core_ed25519_is_valid_point` does:
+    # a point that is not canonical, not on the curve, of low order, or off the
+    # main subgroup.
     #
     # The Edwards point functions need libsodium >= 1.0.18; where they are
     # missing {CORE} is false and the callers' JOSE fallbacks stay in use.
@@ -39,10 +38,12 @@ module MixinBot
       ZERO_POINT = ("\0" * POINT_BYTES).b.freeze
       BASE_POINT = ['5866666666666666666666666666666666666666666666666666666666666666'].pack('H*').freeze
       WORD_MASK = (1 << 64) - 1
-      # the scalar multiplication splits off bit 254 (see above), so it holds for scalars below 2**254; wider ones go to the JOSE code
+      # the group order; a scalar that is a multiple of it multiplies to the identity
+      L = JOSE::JWA::Edwards25519Point::L
+      # the noclamp multiplications mask bit 255; the gem's scalars are below 2**253 anyway
       TWO_254 = 1 << 254
-      # 8 * INVERSE_EIGHT = 3L + 1 = 1 (mod L)
-      INVERSE_EIGHT = ((3 * JOSE::JWA::Edwards25519Point::L) + 1) / 8
+      # the identity point (0, 1), as JOSE encodes a zero product
+      IDENTITY = ("\x01".b + ("\0".b * (POINT_BYTES - 1))).freeze
 
       sodium_function :scalarmult_curve25519, :crypto_scalarmult_curve25519, %i[pointer pointer pointer]
       sodium_function :pk_to_curve25519, :crypto_sign_ed25519_pk_to_curve25519, %i[pointer pointer]
@@ -51,10 +52,9 @@ module MixinBot
 
       CORE =
         begin
-          sodium_function :scalarmult_base, :crypto_scalarmult_ed25519_base, %i[pointer pointer]
-          sodium_function :scalarmult_point, :crypto_scalarmult_ed25519, %i[pointer pointer pointer]
+          sodium_function :noclamp_base, :crypto_scalarmult_ed25519_base_noclamp, %i[pointer pointer]
+          sodium_function :noclamp_point, :crypto_scalarmult_ed25519_noclamp, %i[pointer pointer pointer]
           sodium_function :sodium_add, :crypto_core_ed25519_add, %i[pointer pointer pointer]
-          sodium_function :sodium_sub, :crypto_core_ed25519_sub, %i[pointer pointer pointer]
           sodium_function_with_return_code :is_valid_point, :crypto_core_ed25519_is_valid_point, %i[pointer]
           true
         rescue FFI::NotFoundError
@@ -105,11 +105,12 @@ module MixinBot
       def ed25519_base_mult(scalar)
         return unless scalar?(scalar)
 
-        low = scalar & 7
-        product = sub(clamped_base_mult((scalar & ~7) | TWO_254), BASE_254)
-        return product unless product && low.positive?
+        product = RbNaCl::Util.zeros(POINT_BYTES)
+        return product if noclamp_base(product, little_endian(scalar))
 
-        add product, BASE_MULTIPLES[low]
+        # libsodium refuses a product that is the identity, which is what a
+        # scalar that is a multiple of L multiplies to; JOSE encodes it as (0, 1).
+        (scalar % L).zero? ? IDENTITY : nil
       end
 
       # Whether libsodium multiplies +point+: a canonical, on-curve encoding that is not of low order.
@@ -119,54 +120,27 @@ module MixinBot
 
       # scalar * P for a point {#ed25519_point?} accepts and an Integer 0 <= scalar < 2**254. nil otherwise.
       def ed25519_point_mult(point, scalar)
-        return unless scalar?(scalar) && ed25519_point?(point)
+        return unless scalar?(scalar) && bytes32?(point)
 
-        product = sub(clamped_point_mult(point, (scalar & ~7) | TWO_254), clamped_point_mult(point, TWO_254))
-        return product unless product && scalar.anybits?(7)
+        product = RbNaCl::Util.zeros(POINT_BYTES)
+        return product if noclamp_point(product, little_endian(scalar), point)
 
-        add product, small_multiple(point, scalar & 7)
+        # Refused: either a point libsodium does not multiply, or the identity
+        # product of a scalar that is a multiple of L. Only the latter is ours
+        # to answer, and only for a point it would have multiplied.
+        (scalar % L).zero? && ed25519_point?(point) ? IDENTITY : nil
       end
 
       # P + Q for two points {#ed25519_point?} accepts. nil otherwise.
-      def ed25519_add(point, other)
-        return unless ed25519_point?(point) && ed25519_point?(other)
+      #
+      # +other_is_valid+ skips the check of +other+, for a point this module
+      # produced itself: {#ed25519_base_mult} returns a point of the
+      # prime-order subgroup, or the identity, and libsodium adds both.
+      def ed25519_add(point, other, other_is_valid: false)
+        return unless ed25519_point?(point) && (other_is_valid || ed25519_point?(other))
 
         sum = RbNaCl::Util.zeros(POINT_BYTES)
         sodium_add(sum, point, other) && sum
-      end
-
-      # factor * P for 0 < factor < 8, by doubling and adding
-      def small_multiple(point, factor)
-        multiple = nil
-        addend = point
-        while factor.positive?
-          multiple = multiple ? add(multiple, addend) : addend if factor.odd?
-          addend = add(addend, addend) if (factor >> 1).positive?
-          factor >>= 1
-        end
-        multiple
-      end
-
-      # clamp(scalar) * B, through the public (clamping) base point function
-      def clamped_base_mult(scalar)
-        product = RbNaCl::Util.zeros(POINT_BYTES)
-        scalarmult_base(product, little_endian(scalar)) && product
-      end
-
-      # clamp(scalar) * P, for a scalar that clamping leaves unchanged
-      def clamped_point_mult(point, scalar)
-        product = RbNaCl::Util.zeros(POINT_BYTES)
-        scalarmult_point(product, little_endian(scalar), point) && product
-      end
-
-      def add(point, other)
-        sum = RbNaCl::Util.zeros(POINT_BYTES)
-        sodium_add(sum, point, other) && sum
-      end
-
-      def sub(point, other)
-        difference = RbNaCl::Util.zeros(POINT_BYTES)
-        sodium_sub(difference, point, other) && difference
       end
 
       # An Integer below 2**255 as 32 little-endian bytes.
@@ -184,14 +158,9 @@ module MixinBot
       end
 
       if CORE
-        # 2**254 * B, then B itself as (8 * INVERSE_EIGHT mod L) * B, and two to seven times B
-        BASE_254 = clamped_base_mult(TWO_254).freeze
-        base = sub(clamped_base_mult(TWO_254 + (8 * INVERSE_EIGHT)), BASE_254)
-        raise 'libsodium produced an unexpected Ed25519 base point' unless base == BASE_POINT
-
-        multiples = [base.freeze]
-        (2..7).each { |k| multiples << add(multiples[k - 2], multiples.first) }
-        BASE_MULTIPLES = [nil, *multiples.map(&:freeze)].freeze
+        # the binding multiplies the base point by one as it should
+        base = RbNaCl::Util.zeros(POINT_BYTES)
+        raise 'libsodium produced an unexpected Ed25519 base point' unless noclamp_base(base, little_endian(1)) && base == BASE_POINT
       end
     end
 

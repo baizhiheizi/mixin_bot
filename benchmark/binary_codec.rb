@@ -13,6 +13,8 @@
 require 'bundler/setup'
 $LOAD_PATH.unshift File.expand_path(ARGV.fetch(0)) if ARGV[0]
 
+# dev-only: the oracle for the gem's own Base58
+require 'base58'
 require 'mixin_bot'
 
 ITERATIONS = Integer(ENV.fetch('ITERATIONS', 10_000))
