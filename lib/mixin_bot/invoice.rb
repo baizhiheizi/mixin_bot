@@ -8,7 +8,7 @@ module MixinBot
     attr_accessor :version, :recipient, :entries, :address
 
     def initialize(**args)
-      args = args.with_indifferent_access
+      args = MixinBot::Utils::Options.symbolize args
 
       if args[:address]
         @address = args[:address]
@@ -98,7 +98,7 @@ module MixinBot
     attr_accessor :trace_id, :asset_id, :amount, :extra, :index_references, :hash_references
 
     def initialize(**args)
-      args = args.with_indifferent_access
+      args = MixinBot::Utils::Options.symbolize args
 
       @trace_id = args[:trace_id]
       @asset_id = args[:asset_id]

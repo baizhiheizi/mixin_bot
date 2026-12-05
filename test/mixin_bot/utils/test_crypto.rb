@@ -130,5 +130,48 @@ module MixinBot::Utils
       signature = MixinBot.utils.sign(msg, key:)
       assert_equal signature.bytesize, 64
     end
+
+    # The wrappers go through libsodium; RbNaCl binds the same functions on
+    # its own, so it is an independent check of the wiring.
+    def test_ed25519_keypair_matches_rbnacl
+      seed = SecureRandom.random_bytes(32)
+      public_key, signing_key = MixinBot.utils.ed25519_keypair(seed)
+      key = RbNaCl::Signatures::Ed25519::SigningKey.new(seed)
+
+      assert_equal key.verify_key.to_bytes, public_key
+      assert_equal seed + key.verify_key.to_bytes, signing_key
+      assert_equal signing_key, MixinBot.utils.ed25519_keypair(seed).last
+      refute_equal signing_key, MixinBot.utils.ed25519_keypair.last
+    end
+
+    def test_ed25519_sign_is_verified_by_rbnacl
+      seed = SecureRandom.random_bytes(32)
+      public_key, signing_key = MixinBot.utils.ed25519_keypair(seed)
+      signature = MixinBot.utils.ed25519_sign('message', signing_key)
+
+      assert RbNaCl::Signatures::Ed25519::VerifyKey.new(public_key).verify(signature, 'message')
+      assert_raises(RbNaCl::CryptoError) { RbNaCl::Signatures::Ed25519::VerifyKey.new(public_key).verify(signature, 'another message') }
+    end
+
+    def test_ed25519_pk_to_curve25519_matches_rbnacl
+      seed = SecureRandom.random_bytes(32)
+      public_key, = MixinBot.utils.ed25519_keypair(seed)
+
+      assert_equal RbNaCl::Signatures::Ed25519::SigningKey.new(seed).to_curve25519_private_key.public_key.to_bytes,
+                   MixinBot.utils.ed25519_pk_to_curve25519(public_key)
+    end
+
+    def test_x25519_matches_rbnacl
+      alice_seed = SecureRandom.random_bytes(32)
+      bob_seed = SecureRandom.random_bytes(32)
+      base = RbNaCl::GroupElements::Curve25519.base.to_bytes
+      alice_public = MixinBot.utils.x25519(alice_seed, base)
+      bob_public = MixinBot.utils.x25519(bob_seed, base)
+
+      assert_equal RbNaCl::PrivateKey.new(alice_seed).public_key.to_bytes, alice_public
+      assert_equal RbNaCl::PrivateKey.new(bob_seed).public_key.to_bytes, bob_public
+      assert_equal RbNaCl::GroupElements::Curve25519.new(bob_public).mult(alice_seed).to_bytes, MixinBot.utils.x25519(alice_seed, bob_public)
+      assert_equal RbNaCl::GroupElements::Curve25519.new(bob_public).mult(alice_seed).to_bytes, MixinBot.utils.x25519(bob_seed, alice_public)
+    end
   end
 end

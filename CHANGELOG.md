@@ -9,6 +9,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Curve arithmetic runs in libsodium instead of JOSE's pure Ruby.** The gem called `JOSE::JWA::Ed25519`, `JOSE::JWA::X25519` and `JOSE::JWA::Edwards25519Point` directly — about 6 ms and 44 000 objects per scalar multiplication, paid by every `Configuration` built from a seed, every encrypted message (once more per session), every input of a Safe signature, every ghost key and every TIP signature. The work now goes through `MixinBot::Utils::Sodium`, bound to libsodium with RbNaCl's FFI setup: `rbnacl` was already a runtime dependency and loaded libsodium on `require`. Results are byte for byte the same — pinned against `test/fixtures/golden/curve_math.json`, recorded from the previous implementation (keypairs, signatures, shared secrets, ghost keys, Safe signatures, three encrypted messages and 231 damaged ones), and the new `MixinBot.utils` wrappers are checked against RbNaCl besides. Inputs libsodium refuses (low-order or non-canonical points, a shared secret of all zeros) still take the JOSE code, which computes or raises exactly as before. Allocations and wall time per call, Ruby 4.0.10 on x86_64 Linux, median of 3 interleaved runs each the minimum of 5 × 200 calls (`bundle exec ruby benchmark/curve_math.rb [path/to/old/lib]`):
+
+  | | before | after |
+  |---|---|---|
+  | `ed25519_keypair` from a seed | 46 666 allocs, 7.22 ms | 4 allocs, 10.7 µs |
+  | `ed25519_sign` | 45 345 allocs, 7.45 ms | 3 allocs, 11.4 µs |
+  | `x25519` shared secret | 32 187 allocs, 6.52 ms | 2 allocs, 24.1 µs |
+  | `utils.sign` — one input of a Safe transaction | 89 278 allocs, 14.88 ms | 90 allocs, 50.6 µs |
+  | `utils.derive_ghost_public_key` | 88 019 allocs, 14.77 ms | 80 allocs, 274.4 µs |
+  | `encrypt_message` — 100 B, 1 session | 32 398 allocs, 6.79 ms | 48 allocs, 59.7 µs |
+  | `encrypt_message` — 100 B, 3 sessions | 96 838 allocs, 20.33 ms | 98 allocs, 118.6 µs |
+  | `decrypt_message` — 100 B, 1 session | 32 254 allocs, 6.61 ms | 46 allocs, 31.5 µs |
+  | `Configuration.new` from a seed | 46 814 allocs, 7.88 ms | 14 allocs, 41.4 µs |
+  | `generate_shared_key_with_server` | 32 187 allocs, 6.58 ms | 2 allocs, 24.1 µs |
+  | `generate_safe_keys` — 1 XIN recipient | 134 405 allocs, 22.11 ms | 141 allocs, 306.8 µs |
+  | `sign_safe_transaction` — 1 input | 132 585 allocs, 22.47 ms | 260 allocs, 140.9 µs |
+  | `encrypt_tip_pin` (`TIP:VERIFY:`) | 76 185 allocs, 13.48 ms | 32 allocs, 48.1 µs |
+  | `ed25519_pk_to_curve25519` (no scalar multiplication) | 150 allocs, 61.2 µs | 2 allocs, 25.7 µs |
+  | `access_token` — a JWT, not touched | 215 allocs, 57.7 µs | 212 allocs, 56.8 µs |
+
+  `access_token` is listed for scale only: JOSE signs JWTs through its own RbNaCl backend already. The Edwards point functions need **libsodium >= 1.0.18** (2019); where they are missing, those calls stay on JOSE.
+
+- **`encrypt_message` / `decrypt_message` build and read one binary String** instead of an `Array` of every byte (`bytes.concat(…​.bytes)`, `pack('C*')` on every slice). Valid payloads are unchanged: the three messages in the fixture decrypt the same, and what `encrypt_message` writes now is read by a copy of the previous `decrypt_message`. Two readings change on purpose:
+  - The session count is the little-endian `uint16` it was always written as. Its high byte used to be dropped, so a message for 256 or more sessions came back as `''`.
+  - A session slot that the payload cuts in two is skipped, instead of raising from inside it. Over the 534 cut points of a three-session message, read for its first and its last session: for the last one the previous code raised `NoMethodError` (80) or `InvalidUuidFormatError` (19) where `''` comes back now; for the first one a cut inside the GCM nonce raised `NoMethodError` (116) where the `ArgumentError` it already raised for 12 such cuts comes back now (`iv must be 12 bytes`). The other 319 outcomes are the same.
+
+- **Addresses are Base58-ed in the gem** (`MixinBot::Utils::Base58`, bitcoin alphabet) rather than by the base58 gem, whose every digit cost a big integer division and a String rebuild: that is where `MainAddress` and `MixAddress` encode and decode spent most of their time. The output is the gem's down to the encoding of the result and its treatment of leading zeros, empty input and all-`1` strings (checked against it on 4 761 values and on random input in the tests), and so are the errors: a byte that is not a Base58 digit still raises Ruby's `ArgumentError`. Along the same lines `MixinBot::UUID`, `MixinBot::MixAddress`, `MixinBot::Invoice` and `MixinBot::InvoiceEntry` no longer copy their options through `with_indifferent_access` (String keys are still accepted), `MixAddress#decode` slices members with `byteslice` instead of `chars.each_slice`, and `UUID#unpacked` interpolates instead of `format`ing. That closes what the previous release note left open — invoice *decode* was dominated by address and UUID parsing. Median of 3 interleaved runs each the minimum of 5 × 10 000 calls (`bundle exec ruby benchmark/binary_codec.rb [path/to/old/lib]`):
+
+  | | before | after |
+  |---|---|---|
+  | `UUID.new(hex:).packed` | 11 allocs, 2.1 µs | 6 allocs, 0.8 µs (−45% / −61%) |
+  | `MainAddress.new(public_key:)` | 777 allocs, 33.0 µs | 48 allocs, 10.5 µs (−94% / −68%) |
+  | `MainAddress.new(address:)` | 907 allocs, 47.8 µs | 39 allocs, 9.9 µs (−96% / −79%) |
+  | `MixAddress.from_members` — 2 UUIDs | 464 allocs, 28.7 µs | 54 allocs, 10.4 µs (−88% / −64%) |
+  | `MixAddress.parse` — 2 UUIDs | 534 allocs, 39.1 µs | 57 allocs, 12.6 µs (−89% / −68%) |
+  | `MixAddress.parse` — 1 XIN | 1 811 allocs, 90.7 µs | 94 allocs, 23.4 µs (−95% / −74%) |
+  | invoice encode — 2 entries | 89 allocs, 21.3 µs | 67 allocs, 12.5 µs (−25% / −41%) |
+  | invoice decode — 2 entries | 600 allocs, 58.7 µs | 145 allocs, 27.5 µs (−76% / −53%) |
+
+  Of 807 recorded calls to these classes — every kind of member list and address, payloads of every length around the header, invoices cut and garbled at every byte, wrong types — 800 give the same result or raise the same error; the others are the blank member and the short payload below, and a `NoMethodError` message for an `Integer` given as hex.
+
+- **`MVM::Registry` reads and writes binary Strings.** `users_from_contract` went through `Array#shift` and `pack('C*')` and `contract_from_multisig` built an `Array` of every byte; both now go through `MixinBot::Utils::Cursor` and `MixinBot.utils.pack_uint16`, in `MVM::Registry.decode_users` and `MVM::Registry.multisig_id`. Well-formed payloads give the same group and the same id (`test/fixtures/golden/mvm_registry.json`); a truncated one raises `MixinBot::ArgumentError` (`not enough bytes: …`) where the previous code raised `NoMethodError` or `InvalidUuidFormatError` — or returned a group without a threshold (below).
+
 - **Binary codecs build and read binary Strings instead of Arrays of Integers.** `MixinBot::Transaction::Encoder`/`Decoder`, `MixinBot::Nfo` and `MixinBot::Invoice` collected every byte as an `Integer` in an `Array` (one `pack('C*')` at the end) and decoded through `raw.bytes` plus `Array#shift(n)` — a memmove of the unconsumed tail per field. They now append to one ASCII-8BIT String buffer (`MixinBot.utils.pack_*` + `<<`) and read through the new `MixinBot::Utils::Cursor` (`byteslice`/`getbyte`). Wire bytes and decoded values are unchanged: pinned against fixtures captured from the previous codec (`test/fixtures/transactions/golden_encodes.json`) and the existing NFO / invoice goldens. Allocations and wall time per call, Ruby 4.0.10 on x86_64 Linux, median of 3 interleaved runs each the minimum of 5 × 10 000 calls (`bundle exec ruby benchmark/binary_codec.rb [path/to/old/lib]`):
 
   | | before | after |
@@ -35,6 +78,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`MixinBot.utils.ed25519_keypair(seed)` / `ed25519_sign(message, signing_key)` / `ed25519_pk_to_curve25519(public_key)` / `x25519(scalar, point)`** — Ed25519 and Curve25519 primitives through libsodium, the calls the gem itself was making on `JOSE::JWA`. Results are what JOSE returns; an argument JOSE rejects raises what JOSE raises (`ArgumentError` for a key of the wrong size, `OpenSSL::BNError` for a point of small order).
+
+- `benchmark/curve_math.rb` — the benchmark behind the first table.
+
+- `benchmark/binary_codec.rb` has an Address section — the benchmark behind the address table above.
+
+- **`MVM::Registry.decode_users(payload)` / `MVM::Registry.multisig_id(user_ids, threshold)`** — the codec behind `users_from_contract` and `contract_from_multisig`.
+
 - **`MixinBot.utils.pack_uint16` / `pack_uint32` / `pack_uint64` / `pack_int`** — the `encode_uint16/32/64` and `encode_int` layouts as binary Strings (big-endian; `pack_int` is minimal, no leading zero bytes), ready to append with `<<`.
 - **`MixinBot.utils.unpack_uint16` / `unpack_uint32` / `unpack_uint64` / `unpack_int`** — the same layouts read from a binary String.
 - **`MixinBot::Utils::Cursor`** — forward-only reader over a binary String: `read`, `read_uint8/16/32/64`, `read_int`, `peek`, `size`, `empty?`, `pos`. Every reader except `peek` raises `MixinBot::ArgumentError` when the input is cut short, and leaves the cursor where it was.
@@ -43,6 +94,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `benchmark/binary_codec.rb` — the codec benchmark behind the table above.
 
 ### Fixed
+
+- **`MixinBot::MixAddress` wrote an address whose member count no member list matched for a blank UUID member.** `MixAddress.new(members: ['', uuid], threshold: 1)` returned an address for two members with one member's bytes in it. It raises `MixinBot::ArgumentError` (`invalid member: blank UUID`) now.
+- **`MixinBot::MixAddress.new(payload:)` with a payload shorter than its three header bytes** raised `NoMethodError`; it raises the `invalid address, …` `MixinBot::ArgumentError` the code has for it.
+
+- **`MVM::Registry.users_from_contract` returned a group with `threshold: nil` for a payload that ends after its members.** It raises `MixinBot::ArgumentError` now.
+- **`MVM::Registry.contract_from_multisig` hashed whatever it was given**: a user id that is not 32 hex digits (`'abc'`, `''`) produced an id, a lookup that could only miss. It raises `InvalidUuidFormatError` (`ArgumentError` for a blank one) now.
 
 - **Decoding a raw transaction with deposit or mint inputs raised `NoMethodError`** (`Array#unpack1`: the old cursor returned an Array where the decoder expected a String). Those inputs now decode.
 - **`MixinBot.utils.encode_int` never returned on a negative Integer** (it looped until the process ran out of memory). It now raises `MixinBot::ArgumentError`.

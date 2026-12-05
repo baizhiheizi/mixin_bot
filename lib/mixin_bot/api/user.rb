@@ -51,7 +51,7 @@ module MixinBot
       def create_user(full_name, key: nil, force: false, increment: CREATE_USER_BILLING_INCREMENT)
         ensure_app_billing_credit!(force:, increment:)
 
-        keypair = JOSE::JWA::Ed25519.keypair key
+        keypair = MixinBot.utils.ed25519_keypair key
         session_secret = Base64.urlsafe_encode64 keypair[0], padding: false
         private_key = keypair[1].unpack1('H*')
 
@@ -108,8 +108,8 @@ module MixinBot
       #   preflight fails
       #
       def create_safe_user(name, private_key: nil, spend_key: nil, force: false, increment: CREATE_USER_BILLING_INCREMENT)
-        session_keypair = JOSE::JWA::Ed25519.keypair private_key
-        spend_keypair = JOSE::JWA::Ed25519.keypair spend_key
+        session_keypair = MixinBot.utils.ed25519_keypair private_key
+        spend_keypair = MixinBot.utils.ed25519_keypair spend_key
 
         spend_key_hex = spend_keypair[1].unpack1('H*')
 
@@ -157,7 +157,7 @@ module MixinBot
         spend_key_bytes = MixinBot.utils.decode_key spend_key
         raise ArgumentError, 'invalid spend_key' if spend_key_bytes.nil? || spend_key_bytes.size < 32
 
-        keypair = JOSE::JWA::Ed25519.keypair spend_key_bytes[...32]
+        keypair = MixinBot.utils.ed25519_keypair spend_key_bytes[...32]
         public_key = keypair[0].unpack1('H*')
         # Normalize to a 64-byte signing key in hex so that callers may pass a
         # 32-byte seed without crashing the downstream signer.
@@ -168,7 +168,7 @@ module MixinBot
         # match. See bot-api-go-client safe_user.go +RegisterSafeBareUser+.
         app_id_hash = SHA3::Digest::SHA3_256.hexdigest config.app_id
         signature = Base64.urlsafe_encode64(
-          JOSE::JWA::Ed25519.sign([app_id_hash].pack('H*'), keypair[1]),
+          MixinBot.utils.ed25519_sign([app_id_hash].pack('H*'), keypair[1]),
           padding: false
         )
 
@@ -204,7 +204,7 @@ module MixinBot
         profile = me['data']
         return true if profile['has_safe']
 
-        spend_keypair = JOSE::JWA::Ed25519.keypair spend_key
+        spend_keypair = MixinBot.utils.ed25519_keypair spend_key
         spend_key_hex = spend_keypair[1].unpack1('H*')
 
         if profile['tip_key_base64'].blank?

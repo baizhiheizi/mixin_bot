@@ -49,7 +49,7 @@ module MixinBot
 
         u_pk = Base64.urlsafe_decode64(session['public_key'])
         sk = @api.config.session_private_key_curve25519
-        shared = JOSE::JWA::X25519.x25519(sk, u_pk[0, 32])
+        shared = MixinBot.utils.x25519(sk, u_pk[0, 32])
         @cache.put(user_id, shared)
         @cache.put("#{PLATFORM_PREFIX}#{user_id}", session['platform'].to_s.b) if session['platform']
         shared

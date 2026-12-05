@@ -58,7 +58,7 @@ module MixinBot
       end
 
       def prepare_tip_key(counter = 0)
-        ed25519_key = JOSE::JWA::Ed25519.keypair
+        ed25519_key = MixinBot.utils.ed25519_keypair
 
         private_key = ed25519_key[1].unpack1('H*')
         public_key = (ed25519_key[0].bytes + MixinBot::Utils.encode_uint64(counter + 1)).pack('c*').unpack1('H*')
@@ -80,7 +80,7 @@ module MixinBot
 
       def generate_shared_key_with_server
         if config.server_public_key.size == 32
-          JOSE::JWA::X25519.x25519(
+          MixinBot.utils.x25519(
             config.session_private_key_curve25519,
             config.server_public_key_curve25519
           )
