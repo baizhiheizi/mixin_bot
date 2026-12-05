@@ -9,6 +9,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Scalar multiplications go through libsodium's `noclamp` functions, and a point the gem produced is not validated twice.** The previous round bound the *clamping* public functions, so every scalar multiplication had to undo the clamping: `a * P` was computed as `clamp(a) * P − 2**254 * P + (a & 7) * P`, two scalar multiplications and a subtraction, and every point was checked with `crypto_core_ed25519_is_valid_point` (a scalar multiplication by L of its own) on top of that. libsodium ≥ 1.0.18 also exports `crypto_scalarmult_ed25519_noclamp` and `crypto_scalarmult_ed25519_base_noclamp`, which take the scalar as it is — every scalar the gem passes is reduced modulo L, so there is nothing to clamp — and which validate their point argument themselves. `MixinBot::Utils::Sodium` now binds those: one scalar multiplication per product, and no separate point check. `ed25519_add` takes an `other_is_valid:` keyword for a point the gem produced itself (`derive_ghost_public_key` passes the output of `ed25519_base_mult` that way), so only the operand that came from outside is checked.
+
+  What the noclamp functions refuse is what `crypto_core_ed25519_is_valid_point` refuses — not canonical, not on the curve, of low order, off the main subgroup — checked on nine such encodings against the previous implementation, plus 40 random scalars and 20 random point/scalar pairs against JOSE. They refuse one more thing, a product that is the identity point, which is what a scalar that is a multiple of L multiplies to; `ed25519_base_mult` and `ed25519_point_mult` return that product themselves (as `(0, 1)`, the encoding JOSE gives it) instead of falling back to the pure-Ruby code. Results are unchanged: the golden fixture recorded from the JOSE implementation still replays, including the inputs libsodium refuses, and the point arithmetic is still cross-checked against JOSE on random inputs.
+
+- **`access_token` signs its Ed25519 JWTs with libsodium** instead of building a `JOSE::JWK`, a `JOSE::JWS` and a `JOSE::JWT` for every request. `MixinBot.utils.ed25519_jwt` writes the same compact JWS byte for byte — JOSE's protected header (`{"alg":"EdDSA","typ":"JWT"}`), the claims sorted by name, and the Ed25519 signature over `header.claims` — and `access_token` keeps the JOSE path for a key libsodium does not sign with and for RSA keys. Pinned against `JOSE::JWT.sign` for the same payload and key.
+
+  Allocations and wall time per call, Ruby 4.0.10 on x86_64 Linux, the minimum of 5 × 300 calls (`bundle exec ruby benchmark/curve_math.rb [path/to/old/lib]`, which gained a `-- libsodium primitives --` section):
+
+  | | before | after |
+  |---|---|---|
+  | `Sodium.ed25519_base_mult` | 17 allocs, 25.9 µs | 4 allocs, 10.3 µs (−76% / −60%) |
+  | `Sodium.ed25519_point_mult` | 31 allocs, 144.5 µs | 4 allocs, 49.5 µs (−87% / −66%) |
+  | `Sodium.ed25519_add` | 4 allocs, 52.0 µs | 4 allocs, 52.0 µs |
+  | `Sodium.ed25519_add` with `other_is_valid:` | — | 3 allocs, 29.9 µs |
+  | `utils.sign` — one input of a Safe transaction | 90 allocs, 45.6 µs | 80 allocs, 29.8 µs (−11% / −35%) |
+  | `utils.derive_ghost_public_key` | 80 allocs, 249.9 µs | 50 allocs, 95.6 µs (−38% / −62%) |
+  | `access_token` — a JWT, every request | 212 allocs, 49.5 µs | 37 allocs, 17.6 µs (−83% / −64%) |
+  | `generate_safe_keys` — 1 XIN recipient | 141 allocs, 276.4 µs | 110 allocs, 117.3 µs (−22% / −58%) |
+  | `sign_safe_transaction` — 1 input | 263 allocs, 126.7 µs | 242 allocs, 85.4 µs (−8% / −33%) |
+
+  `encrypt_message`, `decrypt_message`, `Configuration.new`, `generate_shared_key_with_server` and `encrypt_tip_pin` do no point arithmetic of their own and are unchanged. What is left is the floor: one Ed25519 scalar multiplication is about 10 µs for the base point and 50 µs for an arbitrary point in libsodium.
+
 - **Curve arithmetic runs in libsodium instead of JOSE's pure Ruby.** The gem called `JOSE::JWA::Ed25519`, `JOSE::JWA::X25519` and `JOSE::JWA::Edwards25519Point` directly — about 6 ms and 44 000 objects per scalar multiplication, paid by every `Configuration` built from a seed, every encrypted message (once more per session), every input of a Safe signature, every ghost key and every TIP signature. The work now goes through `MixinBot::Utils::Sodium`, bound to libsodium with RbNaCl's FFI setup: `rbnacl` was already a runtime dependency and loaded libsodium on `require`. Results are byte for byte the same — pinned against `test/fixtures/golden/curve_math.json`, recorded from the previous implementation (keypairs, signatures, shared secrets, ghost keys, Safe signatures, three encrypted messages and 231 damaged ones), and the new `MixinBot.utils` wrappers are checked against RbNaCl besides. Inputs libsodium refuses (low-order or non-canonical points, a shared secret of all zeros) still take the JOSE code, which computes or raises exactly as before. Allocations and wall time per call, Ruby 4.0.10 on x86_64 Linux, median of 3 interleaved runs each the minimum of 5 × 200 calls (`bundle exec ruby benchmark/curve_math.rb [path/to/old/lib]`):
 
   | | before | after |
@@ -75,6 +97,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `MixinBot::Invoice#decode`: a payload that passes the checksum but is cut inside an entry raises `InvalidInvoiceFormatError` (`invalid invoice payload: …`). Of 294 such cut points in a two-entry invoice, the previous decoder returned a wrong invoice for **210** and raised `InvalidInvoiceFormatError`, `InvalidUuidFormatError` or `NoMethodError` for the rest. Any other `MixinBot::ArgumentError` raised while reading the payload is reported the same way. An invoice may still end right after the entry count or between entries.
 
 - **`MixinBot::Transaction::Buffer` is removed.** The Array-backed decode cursor was only used by the decoder; `MixinBot::Utils::Cursor` replaces it.
+
+### Removed
+
+- **`bcrypt`** and **`msgpack`** are no longer runtime dependencies: nothing in the gem, its tests or its examples refers to `BCrypt` or `MessagePack`. `require 'msgpack'` is gone from `lib/mixin_bot.rb` with them.
+- **`base58`** is no longer a runtime dependency. `MixinBot::Utils::Base58` replaced it, and `require 'base58'` is gone from `lib/mixin_bot.rb`; it stays in the `Gemfile` as the oracle `test/mixin_bot/utils/test_base58.rb` and `benchmark/binary_codec.rb` check the gem's own implementation against. Code that reached the `base58` gem through `require 'mixin_bot'` has to require it itself.
+- **`simplecov`** is gone from the `Gemfile`; nothing required it.
+
+  `benchmark` and `cli-ui` stay: activesupport 7's `core_ext/benchmark` requires the former (and it is not a default gem on Ruby 4), and `MixinBot::CLI` / `MixinBot::NodeCLI` use `CLI::UI`.
 
 ### Added
 

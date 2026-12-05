@@ -173,5 +173,50 @@ module MixinBot::Utils
       assert_equal RbNaCl::GroupElements::Curve25519.new(bob_public).mult(alice_seed).to_bytes, MixinBot.utils.x25519(alice_seed, bob_public)
       assert_equal RbNaCl::GroupElements::Curve25519.new(bob_public).mult(alice_seed).to_bytes, MixinBot.utils.x25519(bob_seed, alice_public)
     end
+
+    # access_token signs its Ed25519 JWTs through libsodium; what it writes has
+    # to stay the compact JWS JOSE produced, down to the byte.
+    def test_ed25519_jwt_is_what_jose_signed
+      seed = SecureRandom.random_bytes(32)
+      _public_key, signing_key = MixinBot.utils.ed25519_keypair(seed)
+      payload = { uid: 'u-1', sid: 's-1', iat: 1_700_000_000, exp: 1_700_000_300, jti: 'jti-1', sig: 'ab' * 32, scp: 'FULL' }
+
+      jwk = JOSE::JWK.from_okp [:Ed25519, signing_key]
+      jws = JOSE::JWS.from({ 'alg' => 'EdDSA' })
+      expected = JOSE::JWT.sign(jwk, jws, JOSE::JWT.from(payload)).compact
+
+      assert_equal expected, MixinBot.utils.ed25519_jwt(payload, signing_key)
+    end
+
+    def test_ed25519_jwt_escapes_claims_as_jose_did
+      seed = SecureRandom.random_bytes(32)
+      _public_key, signing_key = MixinBot.utils.ed25519_keypair(seed)
+      payload = { uid: 'u"2', sid: 's/2', iat: 1, exp: 2, jti: 'j', sig: '', scp: 'FULL' }
+
+      jwk = JOSE::JWK.from_okp [:Ed25519, signing_key]
+      jws = JOSE::JWS.from({ 'alg' => 'EdDSA' })
+      expected = JOSE::JWT.sign(jwk, jws, JOSE::JWT.from(payload)).compact
+
+      assert_equal expected, MixinBot.utils.ed25519_jwt(payload, signing_key)
+    end
+
+    # a key libsodium does not sign with leaves the token to the JOSE path
+    def test_ed25519_jwt_is_nil_for_a_key_libsodium_does_not_sign_with
+      assert_nil MixinBot.utils.ed25519_jwt({ uid: 'u' }, 'x' * 63)
+      assert_nil MixinBot.utils.ed25519_jwt({ uid: 'u' }, 'x' * 65)
+    end
+
+    def test_access_token_is_verified_by_rbnacl
+      seed = SecureRandom.random_bytes(32)
+      public_key, signing_key = MixinBot.utils.ed25519_keypair(seed)
+
+      token = MixinBot.utils.access_token('GET', '/me', '', private_key: signing_key, app_id: 'app', session_id: 'session')
+      header, claims, signature = token.split('.').map { |part| Base64.urlsafe_decode64(part) }
+
+      assert_equal({ 'alg' => 'EdDSA', 'typ' => 'JWT' }, JSON.parse(header))
+      assert_equal 'app', JSON.parse(claims)['uid']
+      assert_equal Digest::SHA256.hexdigest('GET/me'), JSON.parse(claims)['sig']
+      assert RbNaCl::Signatures::Ed25519::VerifyKey.new(public_key).verify(signature, "#{token.split('.')[0]}.#{token.split('.')[1]}")
+    end
   end
 end
