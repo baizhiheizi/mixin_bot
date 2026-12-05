@@ -1,0 +1,51 @@
+{
+  "generated_by": "mixin_bot main 38826ca (Integer-array codec)",
+  "mvm_users_from_contract": [
+    {
+      "payload": "00013dec47e58eacc9aa630fc7cb79729ecd0002",
+      "result": {
+        "members": [
+          "3dec47e5-8eac-c9aa-630f-c7cb79729ecd"
+        ],
+        "threshold": 2
+      }
+    },
+    {
+      "payload": "000302dcdc6a41f4fe4770ec07aa99b62bf72c4ee46c8114c0c394804bd16d93ca2f2ddacdc41a4cb135741e6ec15a9ff900012c",
+      "result": {
+        "members": [
+          "02dcdc6a-41f4-fe47-70ec-07aa99b62bf7",
+          "2c4ee46c-8114-c0c3-9480-4bd16d93ca2f",
+          "2ddacdc4-1a4c-b135-741e-6ec15a9ff900"
+        ],
+        "threshold": 300
+      }
+    },
+    {
+      "payload": "00000001",
+      "result": {
+        "members": [],
+        "threshold": 1
+      }
+    }
+  ],
+  "mvm_contract_from_multisig": [
+    {
+      "result": "0x0",
+      "user_ids": [
+        "0508a116-1239-4e28-b150-85a8e3e6b400",
+        "a67c6e87-1c9e-4a1c-b81c-47a9f4f1bff1"
+      ],
+      "threshold": 2,
+      "rpc_argument": "0x5cc91836cc4919d835c144549d4e7deecde8aeed87f5c7c459e82ab5ea94f4b3"
+    },
+    {
+      "result": "0x0",
+      "user_ids": [
+        "7ed9292d-7c95-4333-aa48-a8c640064186"
+      ],
+      "threshold": 1,
+      "rpc_argument": "0x42e2634bd1364fb77085a81c78e48cdef147ce95fcc2e8d4f8917b5c5937e889"
+    }
+  ]
+}

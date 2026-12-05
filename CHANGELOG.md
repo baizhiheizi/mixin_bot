@@ -50,6 +50,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
   Of 807 recorded calls to these classes — every kind of member list and address, payloads of every length around the header, invoices cut and garbled at every byte, wrong types — 800 give the same result or raise the same error; the others are the blank member and the short payload below, and a `NoMethodError` message for an `Integer` given as hex.
 
+- **`MVM::Registry` reads and writes binary Strings.** `users_from_contract` went through `Array#shift` and `pack('C*')` and `contract_from_multisig` built an `Array` of every byte; both now go through `MixinBot::Utils::Cursor` and `MixinBot.utils.pack_uint16`, in `MVM::Registry.decode_users` and `MVM::Registry.multisig_id`. Well-formed payloads give the same group and the same id (`test/fixtures/golden/mvm_registry.json`); a truncated one raises `MixinBot::ArgumentError` (`not enough bytes: …`) where the previous code raised `NoMethodError` or `InvalidUuidFormatError` — or returned a group without a threshold (below).
+
 - **Binary codecs build and read binary Strings instead of Arrays of Integers.** `MixinBot::Transaction::Encoder`/`Decoder`, `MixinBot::Nfo` and `MixinBot::Invoice` collected every byte as an `Integer` in an `Array` (one `pack('C*')` at the end) and decoded through `raw.bytes` plus `Array#shift(n)` — a memmove of the unconsumed tail per field. They now append to one ASCII-8BIT String buffer (`MixinBot.utils.pack_*` + `<<`) and read through the new `MixinBot::Utils::Cursor` (`byteslice`/`getbyte`). Wire bytes and decoded values are unchanged: pinned against fixtures captured from the previous codec (`test/fixtures/transactions/golden_encodes.json`) and the existing NFO / invoice goldens. Allocations and wall time per call, Ruby 4.0.10 on x86_64 Linux, median of 3 interleaved runs each the minimum of 5 × 10 000 calls (`bundle exec ruby benchmark/binary_codec.rb [path/to/old/lib]`):
 
   | | before | after |
@@ -82,6 +84,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `benchmark/binary_codec.rb` has an Address section — the benchmark behind the address table above.
 
+- **`MVM::Registry.decode_users(payload)` / `MVM::Registry.multisig_id(user_ids, threshold)`** — the codec behind `users_from_contract` and `contract_from_multisig`.
+
 - **`MixinBot.utils.pack_uint16` / `pack_uint32` / `pack_uint64` / `pack_int`** — the `encode_uint16/32/64` and `encode_int` layouts as binary Strings (big-endian; `pack_int` is minimal, no leading zero bytes), ready to append with `<<`.
 - **`MixinBot.utils.unpack_uint16` / `unpack_uint32` / `unpack_uint64` / `unpack_int`** — the same layouts read from a binary String.
 - **`MixinBot::Utils::Cursor`** — forward-only reader over a binary String: `read`, `read_uint8/16/32/64`, `read_int`, `peek`, `size`, `empty?`, `pos`. Every reader except `peek` raises `MixinBot::ArgumentError` when the input is cut short, and leaves the cursor where it was.
@@ -93,6 +97,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`MixinBot::MixAddress` wrote an address whose member count no member list matched for a blank UUID member.** `MixAddress.new(members: ['', uuid], threshold: 1)` returned an address for two members with one member's bytes in it. It raises `MixinBot::ArgumentError` (`invalid member: blank UUID`) now.
 - **`MixinBot::MixAddress.new(payload:)` with a payload shorter than its three header bytes** raised `NoMethodError`; it raises the `invalid address, …` `MixinBot::ArgumentError` the code has for it.
+
+- **`MVM::Registry.users_from_contract` returned a group with `threshold: nil` for a payload that ends after its members.** It raises `MixinBot::ArgumentError` now.
+- **`MVM::Registry.contract_from_multisig` hashed whatever it was given**: a user id that is not 32 hex digits (`'abc'`, `''`) produced an id, a lookup that could only miss. It raises `InvalidUuidFormatError` (`ArgumentError` for a blank one) now.
 
 - **Decoding a raw transaction with deposit or mint inputs raised `NoMethodError`** (`Array#unpack1`: the old cursor returned an Array where the decoder expected a String). Those inputs now decode.
 - **`MixinBot.utils.encode_int` never returned on a negative Integer** (it looped until the process ran out of memory). It now raises `MixinBot::ArgumentError`.
