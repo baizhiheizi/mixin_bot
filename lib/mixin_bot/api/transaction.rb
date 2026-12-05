@@ -37,7 +37,7 @@ module MixinBot
           next if recipient[:mix_address].blank?
 
           if recipient[:members].all?(&->(m) { m.start_with? MixinBot::MAIN_ADDRESS_PREFIX })
-            key = JOSE::JWA::Ed25519.keypair
+            key = MixinBot.utils.ed25519_keypair
             gk = {
               mask: key[0].unpack1('H*'),
               keys: []

@@ -64,7 +64,7 @@ module MixinBot
 
     def request_or_generate_ghost_keys(output_index = 0, api: MixinBot.api)
       if xin_members.present?
-        key = JOSE::JWA::Ed25519.keypair
+        key = MixinBot.utils.ed25519_keypair
         gk = { 'mask' => key[0].unpack1('H*'), 'keys' => [] }
         xin_members.each do |member|
           payload = MixinBot.utils.parse_main_address(member)

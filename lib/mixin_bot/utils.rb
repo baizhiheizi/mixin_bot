@@ -6,6 +6,7 @@ require_relative 'utils/crypto'
 require_relative 'utils/cursor'
 require_relative 'utils/decoder'
 require_relative 'utils/encoder'
+require_relative 'utils/sodium'
 
 module MixinBot
   ##
@@ -20,8 +21,10 @@ module MixinBot
   #   - Ghost key derivation
   #   - Address validation
   #
+  #
   # [MixinBot::Utils::Crypto] Cryptographic operations
   #   - JWT token generation
+  #   - Ed25519 / Curve25519 primitives (through libsodium)
   #   - Key generation and management
   #   - Transaction signing
   #   - PIN encryption

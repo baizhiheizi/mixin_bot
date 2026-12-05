@@ -9,6 +9,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Curve arithmetic runs in libsodium instead of JOSE's pure Ruby.** The gem called `JOSE::JWA::Ed25519`, `JOSE::JWA::X25519` and `JOSE::JWA::Edwards25519Point` directly — about 6 ms and 44 000 objects per scalar multiplication, paid by every `Configuration` built from a seed, every encrypted message (once more per session), every input of a Safe signature, every ghost key and every TIP signature. The work now goes through `MixinBot::Utils::Sodium`, bound to libsodium with RbNaCl's FFI setup: `rbnacl` was already a runtime dependency and loaded libsodium on `require`. Results are byte for byte the same — pinned against `test/fixtures/golden/curve_math.json`, recorded from the previous implementation (keypairs, signatures, shared secrets, ghost keys, Safe signatures, three encrypted messages and 231 damaged ones), and the new `MixinBot.utils` wrappers are checked against RbNaCl besides. Inputs libsodium refuses (low-order or non-canonical points, a shared secret of all zeros) still take the JOSE code, which computes or raises exactly as before. Allocations and wall time per call, Ruby 4.0.10 on x86_64 Linux, median of 3 interleaved runs each the minimum of 5 × 200 calls (`bundle exec ruby benchmark/curve_math.rb [path/to/old/lib]`):
+
+  | | before | after |
+  |---|---|---|
+  | `ed25519_keypair` from a seed | 46 666 allocs, 7.22 ms | 4 allocs, 10.7 µs |
+  | `ed25519_sign` | 45 345 allocs, 7.45 ms | 3 allocs, 11.4 µs |
+  | `x25519` shared secret | 32 187 allocs, 6.52 ms | 2 allocs, 24.1 µs |
+  | `utils.sign` — one input of a Safe transaction | 89 278 allocs, 14.88 ms | 90 allocs, 50.6 µs |
+  | `utils.derive_ghost_public_key` | 88 019 allocs, 14.77 ms | 80 allocs, 274.4 µs |
+  | `encrypt_message` — 100 B, 1 session | 32 398 allocs, 6.79 ms | 48 allocs, 59.7 µs |
+  | `encrypt_message` — 100 B, 3 sessions | 96 838 allocs, 20.33 ms | 98 allocs, 118.6 µs |
+  | `decrypt_message` — 100 B, 1 session | 32 254 allocs, 6.61 ms | 46 allocs, 31.5 µs |
+  | `Configuration.new` from a seed | 46 814 allocs, 7.88 ms | 14 allocs, 41.4 µs |
+  | `generate_shared_key_with_server` | 32 187 allocs, 6.58 ms | 2 allocs, 24.1 µs |
+  | `generate_safe_keys` — 1 XIN recipient | 134 405 allocs, 22.11 ms | 141 allocs, 306.8 µs |
+  | `sign_safe_transaction` — 1 input | 132 585 allocs, 22.47 ms | 260 allocs, 140.9 µs |
+  | `encrypt_tip_pin` (`TIP:VERIFY:`) | 76 185 allocs, 13.48 ms | 32 allocs, 48.1 µs |
+  | `ed25519_pk_to_curve25519` (no scalar multiplication) | 150 allocs, 61.2 µs | 2 allocs, 25.7 µs |
+  | `access_token` — a JWT, not touched | 215 allocs, 57.7 µs | 212 allocs, 56.8 µs |
+
+  `access_token` is listed for scale only: JOSE signs JWTs through its own RbNaCl backend already. The Edwards point functions need **libsodium >= 1.0.18** (2019); where they are missing, those calls stay on JOSE.
+
+- **`encrypt_message` / `decrypt_message` build and read one binary String** instead of an `Array` of every byte (`bytes.concat(…​.bytes)`, `pack('C*')` on every slice). Valid payloads are unchanged: the three messages in the fixture decrypt the same, and what `encrypt_message` writes now is read by a copy of the previous `decrypt_message`. Two readings change on purpose:
+  - The session count is the little-endian `uint16` it was always written as. Its high byte used to be dropped, so a message for 256 or more sessions came back as `''`.
+  - A session slot that the payload cuts in two is skipped, instead of raising from inside it. Over the 534 cut points of a three-session message, read for its first and its last session: for the last one the previous code raised `NoMethodError` (80) or `InvalidUuidFormatError` (19) where `''` comes back now; for the first one a cut inside the GCM nonce raised `NoMethodError` (116) where the `ArgumentError` it already raised for 12 such cuts comes back now (`iv must be 12 bytes`). The other 319 outcomes are the same.
+
 - **Binary codecs build and read binary Strings instead of Arrays of Integers.** `MixinBot::Transaction::Encoder`/`Decoder`, `MixinBot::Nfo` and `MixinBot::Invoice` collected every byte as an `Integer` in an `Array` (one `pack('C*')` at the end) and decoded through `raw.bytes` plus `Array#shift(n)` — a memmove of the unconsumed tail per field. They now append to one ASCII-8BIT String buffer (`MixinBot.utils.pack_*` + `<<`) and read through the new `MixinBot::Utils::Cursor` (`byteslice`/`getbyte`). Wire bytes and decoded values are unchanged: pinned against fixtures captured from the previous codec (`test/fixtures/transactions/golden_encodes.json`) and the existing NFO / invoice goldens. Allocations and wall time per call, Ruby 4.0.10 on x86_64 Linux, median of 3 interleaved runs each the minimum of 5 × 10 000 calls (`bundle exec ruby benchmark/binary_codec.rb [path/to/old/lib]`):
 
   | | before | after |
@@ -34,6 +60,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`MixinBot::Transaction::Buffer` is removed.** The Array-backed decode cursor was only used by the decoder; `MixinBot::Utils::Cursor` replaces it.
 
 ### Added
+
+- **`MixinBot.utils.ed25519_keypair(seed)` / `ed25519_sign(message, signing_key)` / `ed25519_pk_to_curve25519(public_key)` / `x25519(scalar, point)`** — Ed25519 and Curve25519 primitives through libsodium, the calls the gem itself was making on `JOSE::JWA`. Results are what JOSE returns; an argument JOSE rejects raises what JOSE raises (`ArgumentError` for a key of the wrong size, `OpenSSL::BNError` for a point of small order).
+
+- `benchmark/curve_math.rb` — the benchmark behind the first table.
 
 - **`MixinBot.utils.pack_uint16` / `pack_uint32` / `pack_uint64` / `pack_int`** — the `encode_uint16/32/64` and `encode_int` layouts as binary Strings (big-endian; `pack_int` is minimal, no leading zero bytes), ready to append with `<<`.
 - **`MixinBot.utils.unpack_uint16` / `unpack_uint32` / `unpack_uint64` / `unpack_int`** — the same layouts read from a binary String.

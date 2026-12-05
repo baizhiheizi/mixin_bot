@@ -154,7 +154,7 @@ module MixinBot
       _private_key = decode_key key
       @session_private_key =
         if _private_key.size == 32
-          JOSE::JWA::Ed25519.keypair(_private_key).last
+          MixinBot.utils.ed25519_keypair(_private_key).last
         else
           _private_key
         end
@@ -177,7 +177,7 @@ module MixinBot
       # HEX encoded
       @server_public_key_curve25519 =
         if key.match?(/\A\h{32,}\z/i)
-          JOSE::JWA::Ed25519.pk_to_curve25519 @server_public_key
+          MixinBot.utils.ed25519_pk_to_curve25519 @server_public_key
         else
           server_public_key
         end
@@ -197,7 +197,7 @@ module MixinBot
       _private_key = decode_key key
       @spend_key =
         if _private_key.size == 32
-          JOSE::JWA::Ed25519.keypair(_private_key).last
+          MixinBot.utils.ed25519_keypair(_private_key).last
         else
           _private_key
         end
@@ -217,7 +217,7 @@ module MixinBot
       _private_key = decode_key key
       @pin =
         if _private_key.size == 32
-          JOSE::JWA::Ed25519.keypair(_private_key).last
+          MixinBot.utils.ed25519_keypair(_private_key).last
         else
           _private_key
         end
