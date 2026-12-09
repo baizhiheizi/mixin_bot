@@ -99,7 +99,7 @@ module MixinBot
 
     # Fills {#version}, {#threshold} and the member lists from {#address} or
     # {#payload}. Everything after the three header bytes is either
-    # {#members_count} UUID members or XIN members of 64 bytes each.
+    # +members_count+ UUID members or XIN members of 64 bytes each.
     def decode
       if address.present?
         raise ArgumentError, 'invalid address' unless address&.start_with? MIX_ADDRESS_PREFIX

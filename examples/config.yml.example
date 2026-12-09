@@ -1,21 +1,12 @@
-app_id: 0508a116-1239-4e28-b150-85a8e3e6b400
-client_secret: d9dc58107bacde6713c12734663de6bbb2b83e917d5fe62167bda13ca6665b15
-session_id: 25696f85-b7b4-4509-8c3f-2684a8fc4a2a
-pin_code: "431005"
-server_public_key: b0pjBUKI0Vp9K+NspaLCKKeV1IzuO5o2Zgzp2uriXYn6bKcKowhZ7nsjNT1mxtq82dsPzGficOM9H9n1HvNyilrKrpW5ndu7/dMsw/r3JvbexDvLZfAGmuAHcZOy+AwbMSJ/XurLJg1lS9w9PVkDltqWWy2TOunUlbe1lWYy/1M=
-session_private_key: |
-  -----BEGIN RSA PRIVATE KEY-----
-  MIICXAIBAAKBgQDQYjiR/Te6Bh/1bk8gWRbQkrX0AIGPja1DLUQHu5Uw9M4P53O3
-  f4pDCGoN3R5+LYjODtquOwmEjcMhbhp6XarrnJVXH8WGmJcpjVwGtwIjPTeRMu4Z
-  8XWo314fO2pLeiqWbJ4knlGb0oiXxBghwF4KglUSElQ/FXjdKaabHCw0zQIDAQAB
-  AoGALgqFlTvtZByWUxPcR7lnYQ4JRbAW8DDNZ1pI/axkejyciscIujJjygvB4u5I
-  HnjRETYW+wfwQmlQA8Lf9slbSe1FlsajNWl/zc+bwoYTO3yfB81GWwk/e20dTGfs
-  2d8ITe+LlYUMlqZgBGr2Y2pHeXDvuzC6ZsKZQKoS3B2RscECQQD0RTXp0tNSbWE7
-  TzhXwZu3jkIRhZsajeDv+7VYMZ94TO1PGeQSi25jBT8JcDfbyXO8eZTtjARfTEmE
-  Ln6ejveHAkEA2mPb+TyZl0FqIluwo1KbCv3PVlaHDL+HyHoBsq+6yhn3VRMDbyqs
-  ZKViJxaLrzUx6+IQOr9T8LqFcaQhSrxeCwJANqMgewuoLwC+RejjXmW08erFBmxP
-  FDJ2BNfVaUO4Os1iK1ZMOIWtjEKJJhBOvj+iPp8nW7b852AF9aX8tnSeEwJAacH8
-  D7l6A5aJCDRw2NazAGKjGoNyiQjjf4Ed+2NASIjEjq1Td20p6N9yJc20PVe8Yieq
-  hliLFMOuxbae7KtFuwJBAI9xMuLBLWixwvezyFCAJpj93ClOgSIlM7qgEfUxLvjZ
-  YxyVoIU3haXJPYPgaVE9nEwwiNPRS5DJ2fCGT+oGfrY=
-  -----END RSA PRIVATE KEY-----
+# Copy to examples/config.yml and fill in real values to run the examples:
+#
+#   cp examples/config.yml.example examples/config.yml
+#   ruby examples/blaze.rb
+#
+# examples/config.yml is gitignored: never commit a real keystore.
+# Values come from the Mixin Developer Dashboard (developers.mixin.one).
+app_id: '00000000-0000-4000-8000-000000000000'
+client_secret: 'CLIENT_SECRET'
+session_id: '00000000-0000-4000-8000-000000000000'
+server_public_key: 'SERVER_PUBLIC_KEY'
+session_private_key: 'SESSION_PRIVATE_KEY' # hex or Base64 (Ed25519 seed or full key)

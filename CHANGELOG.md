@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **`mixinbot authcode` passes the target app as `app_id`.** The command sent `user_id:`, a keyword `API#authorize_code` does not read, so the authorization request went out without a client id.
+
+### Removed
+
+- **`rake rdoc`.** The RDoc task wrote a second set of HTML pages into `doc/`, the directory `.yardopts` also writes to. `rake yard` (alias `rake doc`) now builds the YARD reference from `.yardopts` alone, and the generated `doc/` and `.yardoc/` are ignored instead of committed. The RDoc option files `.rdoc` and `.document` are gone with the task.
+
+### Changed
+
+- **Documentation is split by reader.** `README.md` keeps installation, configuration, the response envelope and an index of guides; the task guides live in `docs/agent/` (`cookbook.md`, `cli.md`, `messaging.md`, `rails.md`) and are indexed by `llms.txt`. `AGENTS.md` is the single contributor and agent guide, and `CLAUDE.md` only imports it.
+- **The YARD reference is built from `.yardopts` alone** and no longer documents the generator templates as gem classes. Unresolvable links in YARD comments are fixed, and the `MixinBot::API` overview lists methods that exist.
+- **`test/config.yml.example` and `examples/config.yml.example` hold placeholders** instead of a sample keystore. The test template names the keys the live suite reads (`pin`, `spend_key`).
+- **The Markdown docs are tested.** `test/mixin_bot/docs_test.rb` fails on a broken link or anchor, an `api.method` or `MixinBot` reference that does not exist, and an unknown `mixinbot` command in a code sample.
+
 ## [3.1.0] - 2026-12-06
 
 ### Changed

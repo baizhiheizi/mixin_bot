@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 namespace :mixin_bot do
-  desc 'Report API_COVERAGE.md missing entries (expects bot-api-go-client checkout)'
+  desc 'Report API_COVERAGE.md missing entries'
   task :api_coverage do
     coverage_path = File.expand_path('../../API_COVERAGE.md', __dir__)
     unless File.exist?(coverage_path)

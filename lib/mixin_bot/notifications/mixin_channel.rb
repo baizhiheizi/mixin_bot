@@ -26,8 +26,8 @@ module MixinBot
     #     end
     #   end
     #
-    # mixin_message supports {category: 'PLAIN_TEXT'|'PLAIN_POST', content:}
-    # and {category: 'APP_CARD', card: {title:, description:, action:, ...}}.
+    # mixin_message supports +{category: 'PLAIN_TEXT'|'PLAIN_POST', content:}+
+    # and +{category: 'APP_CARD', card: {title:, description:, action:, ...}}+.
     # When the notification class does not define #mixin_recipient, the
     # channel falls back to the recipient record's #mixin_user_id.
     #

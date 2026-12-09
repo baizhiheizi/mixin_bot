@@ -11,3 +11,7 @@ test/tmp
 
 tmp/**/*.json
 !tmp/.keep
+
+# generated documentation
+/doc/
+/.yardoc/

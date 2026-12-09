@@ -1,30 +1,24 @@
 # MixinBot
 
-> Ruby SDK and CLI for Mixin Network: Safe UTXO transfers, REST API, Blaze messaging, transaction crypto, optional MVM helpers. Ruby >= 4.0. Gem version 3.1.0.
+> Ruby 4.0+ SDK and `mixinbot` CLI for Mixin Network: REST calls, Safe UTXO transfers, Blaze messaging, and optional Rails integrations.
 
-Important notes:
+## Use the SDK
 
-- Prefer Safe API (`create_safe_transfer`) over legacy `POST /transfers`
-- Safe transfers require `spend_key` in config/keystore
-- Blaze WebSocket is interactive — use Ruby API, not CLI
+- [README](README.md): install, configure credentials, read API responses.
+- [SDK cookbook](docs/agent/cookbook.md): inspect outputs, build a payment link, send a Safe transfer, exchange OAuth codes, handle API errors.
+- [CLI guide](docs/agent/cli.md): discover methods, pass credentials, parse structured output and error kinds.
+- [Messaging and Blaze](docs/agent/messaging.md): send HTTP messages, send encrypted messages, receive Blaze events with the reactor, router, Puma plugin or a manual loop.
+- [Rails integration](docs/agent/rails.md): generators, Mixin login, output polling, the transfer ledger, notifications, multiple bots.
+- [API coverage](API_COVERAGE.md): Ruby equivalents of Go and Node SDK features, with HTTP paths.
+- [Ruby API reference](https://www.rubydoc.info/gems/mixin_bot): generated reference for the published gem.
 
-## Docs
+## Work on this repository
 
-- [README](README.md): Install, config, API overview, CLI summary
-- [API coverage vs Go/Node SDKs](API_COVERAGE.md): Method parity matrix
-- [CLI for agents](docs/agent/cli.md): Structured output, schema, examples
-- [Agent cookbook](docs/agent/cookbook.md): Common tasks (auth, transfer, messaging)
-- [Changelog](CHANGELOG.md): Breaking changes
-- [AGENTS.md](AGENTS.md): Repository layout and development workflows for coding agents
-
-## Examples
-
-- [Blaze WebSocket example](examples/blaze.rb): EventMachine + Blaze handlers
-- [Config template](examples/config.yml.example): Keystore fields
+- [AGENTS.md](AGENTS.md): commands, code map, compatibility rules, docs and releases.
+- [Changelog](CHANGELOG.md): versioned changes and deprecations.
 
 ## Optional
 
-- [Mixin official docs](https://developers.mixin.one/docs): External API reference
-- [bot-api-go-client](https://github.com/MixinNetwork/bot-api-go-client): Go parity reference
-- [bot-api-nodejs-client](https://github.com/MixinNetwork/bot-api-nodejs-client): Node parity reference
-- [Generated RDoc](doc/index.html): Full API reference (local)
+- [Mixin developer documentation](https://developers.mixin.one/docs): network API and protocol.
+- [bot-api-go-client](https://github.com/MixinNetwork/bot-api-go-client): Go parity reference.
+- [bot-api-nodejs-client](https://github.com/MixinNetwork/bot-api-nodejs-client): Node parity reference.

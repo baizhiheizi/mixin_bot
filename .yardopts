@@ -1,9 +1,14 @@
+--title "MixinBot - Ruby SDK for Mixin Network"
 --markup markdown
 --readme README.md
---files MIT-LICENSE
 --output-dir doc
 --no-private
-lib/**/*.rb
+lib/*.rb
+lib/mixin_bot/**/*.rb
+lib/mvm/**/*.rb
+lib/puma/**/*.rb
+lib/generators/*.rb
+lib/generators/mixin_bot/*.rb
+lib/generators/mixin_bot/*/*_generator.rb
 -
-README.md
 MIT-LICENSE

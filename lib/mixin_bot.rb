@@ -83,20 +83,20 @@ require_relative 'mvm'
 # Get bot profile:
 #
 #   MixinBot.api.me
-#   # => { "user_id" => "...", "full_name" => "...", ... }
+#   # => { "data" => { "user_id" => "...", "full_name" => "...", ... } }
+#   MixinBot.api.me['full_name'] # reads through the envelope
 #
 # Get bot assets:
 #
-#   MixinBot.api.assets
+#   MixinBot.api.assets['data']
 #   # => [{ "asset_id" => "...", "symbol" => "BTC", ... }, ...]
 #
-# Transfer assets:
+# Transfer assets (Safe API; needs +spend_key+):
 #
 #   MixinBot.api.create_transfer(
-#     '123456',                                              # pin_code
+#     members: '6ae1c7ae-1df1-498e-8f21-d48cb6d129b5',      # receiver
 #     asset_id: '965e5c6e-434c-3fa9-b780-c50f43cd955c',     # CNB
-#     opponent_id: '6ae1c7ae-1df1-498e-8f21-d48cb6d129b5',  # receiver
-#     amount: 0.00000001,
+#     amount: '0.01',
 #     memo: 'test transfer',
 #     trace_id: SecureRandom.uuid
 #   )
@@ -163,7 +163,8 @@ module MixinBot
     # The API instance provides access to all Mixin Network API endpoints.
     #
     #   MixinBot.api.me
-    #   # => { "user_id" => "...", "full_name" => "..." }
+    #   # => { "data" => { "user_id" => "...", "full_name" => "..." } }
+    #   MixinBot.api.me['full_name']
     #
     # @return [MixinBot::API] the default API instance
     #

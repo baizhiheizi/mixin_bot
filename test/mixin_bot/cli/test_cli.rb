@@ -53,6 +53,25 @@ module MixinBot
       assert_includes body['data'].to_s, OfflineConfig.app_id
     end
 
+    def test_authcode_passes_the_target_app_as_app_id
+      MixinBot.api # memoize the real client before API.new is replaced
+      captured = nil
+      api = Object.new
+      api.define_singleton_method(:authorize_code) do |**kwargs|
+        captured = kwargs
+        {}
+      end
+
+      with_singleton_methods(MixinBot::API, new: ->(**) { api }) do
+        body = capture_cli_json(['authcode', '-k', @keystore_json, '-c', TEST_UID, '-o', 'json'])
+        assert_equal 'ok', body['status']
+      end
+
+      assert_equal TEST_UID, captured[:app_id]
+      assert_equal ['PROFILE:READ'], captured[:scope]
+      refute captured.key?(:user_id)
+    end
+
     def test_build_api_from_keystore_includes_spend_key
       cli = CLI.new
       cli.instance_variable_set(:@options, {

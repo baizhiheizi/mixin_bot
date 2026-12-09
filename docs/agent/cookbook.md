@@ -1,201 +1,104 @@
-# MixinBot agent cookbook
+# MixinBot SDK cookbook
 
-Task-oriented recipes. Full API reference: [README](../../README.md), [API_COVERAGE.md](../../API_COVERAGE.md).
+Task recipes for the Ruby SDK and the `mixinbot` CLI. Ruby examples use `api = MixinBot.api` after [configuring credentials](../../README.md#quick-start). CLI examples read the keystore path from `$KEYSTORE` (see the [CLI guide](cli.md)); replace upper-case placeholders with your values.
 
-## Configure credentials (Ruby)
-
-```ruby
-require 'mixin_bot'
-
-MixinBot.configure do
-  self.app_id = 'your-app-uuid'
-  self.session_id = 'your-session-uuid'
-  self.session_private_key = '...'
-  self.server_public_key = '...'
-  self.spend_key = '...'           # required for Safe transfers
-  self.client_secret = '...'       # OAuth flows
-end
-
-api = MixinBot.api
-api.me
-```
-
-## Call /me (CLI)
-
-```bash
-mixinbot call me -k keystore.json -o json --data-only
-# or
-mixinbot api /me -k keystore.json -o json
-```
-
-## Safe transfer
-
-**Ruby** (recommended):
+## Inspect a bot and its unspent outputs
 
 ```ruby
-MixinBot.api.create_transfer(
-  members: 'recipient-uuid',
-  asset_id: '965e5c6e-434c-3fa9-b780-c50f43cd955c',
+profile = api.me['data']
+outputs = api.safe_outputs(asset: asset_id, state: 'unspent', limit: 10)['data']
+balance = api.asset_balance(asset_id) # sum of unspent outputs, as a BigDecimal
+```
+
+```sh
+mixinbot call me -k "$KEYSTORE" --data-only -o json
+mixinbot call safe_outputs -k "$KEYSTORE" --data-only -o json \
+  -d '{"asset":"ASSET_UUID","state":"unspent","limit":10}'
+```
+
+Use the asset's UUID for the chain you mean. `asset_balance` adds up a single page (500 outputs by default); page through `safe_outputs` with `limit:` and `offset:` for larger sets. These reads need session credentials only.
+
+## Build a payment link
+
+```sh
+mixinbot pay --members "$RECIPIENT_ID" --asset "$ASSET_ID" \
+  --amount '0.01' --trace "$TRACE_ID" -o json
+```
+
+The URL is in `.data.url`. `pay` builds the link locally: it sends nothing and needs no credentials. The Ruby equivalent is [`api.safe_pay_url`](../../lib/mixin_bot/api/payment.rb). For other formats see [`MixinBot::UrlScheme`](../../lib/mixin_bot/url_scheme.rb) (deep links), [`MixinBot::MixAddress`](../../lib/mixin_bot/address.rb) (`MIX` addresses) and [`MixinBot::Invoice`](../../lib/mixin_bot/invoice.rb) (`MIN` invoices).
+
+## Send a Safe transfer
+
+The sender must be Safe-registered and hold an Ed25519 `spend_key`. Pass the amount as a decimal string. Create and store the trace id when the payment intent is created, and reuse it for every retry.
+
+Preview the CLI call first. Use a keystore without a spend key for this step, because the preview prints whatever spend key it is given:
+
+```sh
+mixinbot transfer "$RECIPIENT_ID" -k "$PREVIEW_KEYSTORE" \
+  --asset "$ASSET_ID" --amount '0.01' --trace "$TRACE_ID" --dry-run -o json
+```
+
+`--dry-run` only loads the keystore and prints the arguments it would pass to Ruby. It makes no request and checks neither the recipient, the balance nor the available outputs. Before submitting, confirm the asset and chain, amount, recipient and trace id with whoever owns the funds.
+
+```sh
+mixinbot transfer "$RECIPIENT_ID" -k "$KEYSTORE" \
+  --asset "$ASSET_ID" --amount '0.01' --memo payment --trace "$TRACE_ID" -o json
+```
+
+```ruby
+result = api.create_safe_transfer(
+  members: recipient_id, # or an Array of member ids with threshold: for multisig
+  asset_id: asset_id,
   amount: '0.01',
   memo: 'payment',
-  trace_id: SecureRandom.uuid
+  trace_id: trace_id
 )
+transaction_hash = result.dig('data', 0, 'transaction_hash')
 ```
 
-**CLI**:
+The CLI prints `data.transaction_hash` on success. The [pipeline](../../lib/mixin_bot/api/transfer.rb) selects unspent outputs, builds and encodes the transaction, asks the network to verify it, signs, and submits.
 
-```bash
-mixinbot transfer RECIPIENT_UUID \
-  -k keystore.json \
-  --asset 965e5c6e-434c-3fa9-b780-c50f43cd955c \
-  --amount 0.01 \
-  --memo "payment" \
-  -o json
-```
+- **Unknown outcome:** a timeout or connection error can leave a submitted transfer in doubt. Do not generate a new trace id. Check `api.safe_snapshot_by_trace(trace_id)` or `api.safe_transaction(trace_id)`, and resend with the same trace id only when nothing landed; the network deduplicates on it.
+- **Multisig recipients:** pass `members: [id1, id2, id3], threshold: 2` for a 2-of-3 output.
+- **Lower-level steps:** `build_utxos`, `build_safe_transaction`, `verify_raw_transaction`, `sign_safe_transaction` and `send_safe_transaction` are available individually.
 
-Preview without submitting:
+`create_transfer` with keyword arguments is an alias for the Safe pipeline. The older form `create_transfer(pin, opponent_id:, ...)` sends through the deprecated `POST /transfers` API and warns once; avoid it in new code.
 
-```bash
-mixinbot transfer RECIPIENT_UUID -k keystore.json \
-  --asset ASSET_ID --amount 0.01 --dry-run -o json
-```
+To read a saved raw transaction, run `mixinbot decodetx "$RAW_TX_HEX" -o json` or `MixinBot.utils.decode_raw_transaction(raw_hex)`.
 
-## OAuth authorization code
+## OAuth, PIN and registration
 
-```bash
-mixinbot authcode -k keystore.json -c TARGET_APP_ID -s PROFILE:READ -o json
-```
+- **Web login:** build the authorization URL with `api.request_oauth('PROFILE:READ')`, then exchange the code with `api.oauth_token(code)`. Pass `code_verifier:` when the request used PKCE. The exchange needs `client_secret`. In Rails, start from the [authentication generator](rails.md#sign-in-with-mixin).
+- **Bot authorization:** `api.authorize_code(app_id: target_app_id, scope: ['PROFILE:READ'], pin: pin)` approves another app's request through a short Blaze connection. CLI: `mixinbot authcode -k "$KEYSTORE" -c "$TARGET_APP_ID" -s PROFILE:READ -o json`, with `pin` in the keystore.
+- **PIN:** `api.verify_pin(pin)` checks a PIN (`mixinbot verifypin PIN`). `api.encrypt_pin(pin)` encrypts one locally (`mixinbot encrypt PIN`).
+- **TIP:** `api.prepare_tip_key(counter)` generates a key pair for a TIP update and `api.update_pin(pin:, old_pin:)` sets the new PIN; `old_pin` must be a 6-digit PIN. `create_safe_user` in [user.rb](../../lib/mixin_bot/api/user.rb) shows the sequence for a new user. `mixinbot updatetip` currently fails with `invalid public key`, so use the Ruby API.
+- **Safe registration:** [`api.safe_register(spend_key)`](../../lib/mixin_bot/api/user.rb) registers an existing user (`mixinbot saferegister -k "$KEYSTORE" --spend_key "$SPEND_KEY_HEX"`).
 
-## PIN / TIP
+Keep PINs and keys out of command-line arguments and shell history where you can; load them from a secret store in Ruby.
 
-```bash
-mixinbot verifypin 123456 -k keystore.json -o json
-mixinbot encrypt 123456 -k keystore.json -o json
-mixinbot updatetip NEW_PIN -k keystore.json -o json
-```
+## Handle API errors
 
-## Safe registration
-
-```bash
-mixinbot saferegister -k keystore.json --spend_key SPEND_KEY_HEX -o json
-```
-
-## Payment URL
-
-```bash
-mixinbot pay \
-  --members RECIPIENT_UUID \
-  --asset ASSET_ID \
-  --amount 0.01 \
-  -o json
-```
-
-## Decode transaction
-
-```bash
-mixinbot decodetx RAW_TX_HEX -o json
-mixinbot utils call decode_raw_transaction -d '{"raw":"..."}' -o json
-```
-
-## List UTXOs
-
-```bash
-mixinbot call safe_outputs -k keystore.json \
-  -d '{"asset":"965e5c6e-434c-3fa9-b780-c50f43cd955c","state":"unspent","limit":10}' \
-  -o json --data-only
-```
-
-## Blaze messaging (Ruby only)
-
-Blaze requires WebSocket + EventMachine. **Not supported via CLI.**
-
-```ruby
-require 'eventmachine'
-require 'mixin_bot'
-
-EM.run do
-  MixinBot.api.start_blaze_connect do
-    def on_open(blaze, _event)
-      blaze.send list_pending_message
-    end
-
-    def on_message(blaze, event)
-      raw = JSON.parse ws_message(event.data)
-      mid = raw.dig('data', 'message_id')
-      blaze.send acknowledge_message_receipt(mid) if mid
-    end
-  end
-end
-```
-
-See [examples/blaze.rb](../../examples/blaze.rb).
-
-## Blaze inside Puma (`plugin :mixin_blaze`)
-
-For Rails/Puma apps the gem ships a Puma plugin (Solid Queue-style) that hosts the Blaze connection inside the web process tree — no standalone Blaze process. Requires a configured `blaze_handler`; without one the plugin logs an error and stays off.
-
-```ruby
-# config/puma.rb
-plugin :mixin_blaze
-mixin_blaze_mode :fork # default (:fork = supervised child process); :async = in-process thread
-
-# config/initializers/mixin_bot.rb
-MixinBot.configure do
-  # ... credentials ...
-  self.blaze_handler = ->(envelope) { MyBot.process! envelope } # required
-  self.blaze_ack_policy = :on_receipt # default; :after_handler = ack after handler success
-end
-```
-
-Behavior: reconnect with bounded backoff, keepalive pings, serial handler dispatch (ActiveRecord-safe), handler exceptions logged without ending delivery, graceful shutdown with Puma (child killed on stop; in `:fork` mode a dead child stops Puma so the unit restarts). `ACKNOWLEDGE_MESSAGE_RECEIPT` confirmations are consumed internally — the handler never sees them and they are never re-acknowledged.
-
-Operational notes:
-
-- **Remove any standalone Blaze process when enabling the plugin** — duplicate connections duplicate handler invocations.
-- **Puma cluster mode requires `preload_app!`** — plugins run in the launcher process; without preloading there is no app code to resolve the handler and the plugin reports an error.
-- **Phased restarts keep old handler code** in the hosting process until a full restart.
-- Workers that need to *send* messages use the REST API (`create_message`), not the socket.
-
-## Mixin login for a Rails app (`rails g mixin_bot:authentication`)
-
-Task: add "Sign in with Mixin" (OAuth identity login) to an existing Rails app.
-
-```bash
-bundle add mixin_bot            # if not already present
-rails generate mixin_bot:authentication
-bin/rails db:migrate
-```
-
-Generated: `config/initializers/omniauth.rb` (OmniAuth `:mixin` provider), `app/models/{user,session,current}.rb`, `app/controllers/sessions_controller.rb` + `app/controllers/concerns/authentication.rb` (injected into `ApplicationController`), `app/views/sessions/new.html.erb`, `resource :session` + `/auth/mixin/callback` routes, and `CreateUsers` (`mixin_user_id` unique, `name`, `avatar_url`) / `CreateSessions` migrations. The Gemfile gains `omniauth-mixin` and `omniauth-rails_csrf_protection`.
-
-Required environment: `MIXIN_CLIENT_ID`, `MIXIN_CLIENT_SECRET` (from the Mixin Developer Dashboard); register `https://<host>/auth/mixin/callback` as the OAuth redirect URL.
-
-Behavior notes for agents:
-
-- **Identity only** — sign-in stores the Mixin user id + name + avatar (`User.find_or_create_by_mixin_auth!`, matched by uid). OAuth access/refresh tokens are never persisted; do not add token columns to the generated models.
-- **Boot is safe without credentials** (CI / `assets:precompile`); a sign-in attempt without them raises `ArgumentError` naming the missing env vars (OmniAuth setup phase).
-- **Request phase is POST + CSRF** (`button_to` → `/auth/mixin`, `omniauth-rails_csrf_protection`); callback is the GET route → `sessions#create`. A GET to `/auth/mixin` is rejected (OmniAuth 2.x).
-- **Sessions** are DB-backed (`sessions` rows, `ip_address`/`user_agent`) remembered in a signed httponly cookie; `Current.user` after sign-in; unauthenticated requests redirect to the sign-in page and return after login; `terminate_session` on sign-out.
-- **Self-contained** — generated code references no `mixin_bot` APIs; the login survives removing the gem. Re-running the generator does not duplicate routes or Gemfile entries; template conflicts prompt like any Rails generator (an existing `User` model is overwritten only if you choose so).
-- To call Mixin APIs on behalf of a signed-in user afterwards, use the gem's OAuth machinery (`MixinBot::API` with delegated authorization) separately from the generated authentication code.
-
-## Discover API methods
-
-```bash
-mixinbot list transfer -o json --limit 20
-mixinbot schema -o json | jq '.commands[] | select(.name == "call")'
-```
-
-## Error handling
+Mixin API failures raise subclasses of [`MixinBot::APIError`](../../lib/mixin_bot/errors.rb):
 
 ```ruby
 begin
-  MixinBot.api.create_safe_transfer(...)
-rescue MixinBot::InsufficientBalanceError => e
-  # handle
-rescue MixinBot::UnauthorizedError => e
-  # check credentials
+  api.create_safe_transfer(members: recipient_id, asset_id: asset_id, amount: '0.01', trace_id: trace_id)
+rescue MixinBot::RateLimitError => e
+  sleep(e.retry_after || 60) # throttle? is true: slow down every caller, then retry
+rescue MixinBot::APIError => e
+  warn "code=#{e.code} request_id=#{e.request_id} retryable=#{MixinBot.retryable?(e)}"
 end
 ```
 
-CLI errors emit JSON to stderr with `error.kind` when output is structured.
+- `MixinBot.retryable?(error)` is the retry decision for API and transport errors. Retry a rate limit only after backing off; `RateLimitError#retry_after` is set when the server sends the header.
+- A retryable transport error does not prove that a write failed. Reconcile transfers by trace id before sending again.
+- Local validation raises `MixinBot::ArgumentError`, and the billing preflight raises `InsufficientAppBillingError`; neither is an `APIError`.
+
+## Find a method
+
+`mixinbot list [FILTER]` lists callable API methods with their Ruby module, and `mixinbot schema -o json` describes the CLI commands. [API_COVERAGE.md](../../API_COVERAGE.md) groups methods by domain with their HTTP paths, and [RubyDoc.info](https://www.rubydoc.info/gems/mixin_bot) has the generated signatures.
+
+## Messaging and Rails
+
+- [Messaging and Blaze](messaging.md): send HTTP or encrypted messages; receive Blaze events.
+- [Rails integration](rails.md): Mixin login, message handlers, output polling, a transfer ledger and notifications.
