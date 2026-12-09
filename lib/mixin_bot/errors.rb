@@ -9,7 +9,27 @@ module MixinBot
   ##
   # Raised when invalid arguments are provided (local validation, not API code 400).
   #
-  class ArgumentError < StandardError; end
+  # Part of the {Error} hierarchy, so `rescue MixinBot::Error` catches local
+  # validation and framing failures (binary codecs, transaction decoding,
+  # Safe transaction building) as well as API failures. It is still not
+  # Ruby's `::ArgumentError`: write `::ArgumentError` when that class is meant.
+  #
+  class ArgumentError < Error; end
+
+  ##
+  # Raised by `API#decrypt_message` when a payload cannot be decrypted: a
+  # malformed header or session count, a message not addressed to this
+  # session, invalid base64, or a ciphertext that fails authentication
+  # (including wrapped-key padding). These are data-driven failures on
+  # untrusted input, not caller mistakes, and are not retryable.
+  #
+  # A subclass of {ArgumentError} so code written against 3.1.0's
+  # `rescue MixinBot::ArgumentError` around `decrypt_message` keeps working;
+  # via {ArgumentError} it is also a {Error}. The underlying
+  # `OpenSSL::Cipher::CipherError` / `OpenSSL::BNError` is preserved as the
+  # exception's cause instead of leaking as the raised class.
+  #
+  class DecryptionError < ArgumentError; end
 
   ##
   # Raised when HTTP request fails.

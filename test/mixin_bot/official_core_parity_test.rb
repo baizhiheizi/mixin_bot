@@ -153,7 +153,7 @@ module MixinBot
 
       corrupted = Base64.urlsafe_decode64(VECTORS.fetch('message'))
       corrupted.setbyte(0, 2)
-      assert_raises(MixinBot::ArgumentError) { api.decrypt_message(Base64.urlsafe_encode64(corrupted), **keys) }
+      assert_raises(MixinBot::DecryptionError) { api.decrypt_message(Base64.urlsafe_encode64(corrupted), **keys) }
       assert_raises(MixinBot::ArgumentError) { api.encrypt_message('YQ', []) }
       assert_raises(MixinBot::ArgumentError) { api.encrypt_message('YQ', Array.new(65_536)) }
     end
@@ -178,12 +178,47 @@ module MixinBot
       encrypt.key = shared
       encrypt.iv = iv
       message[67, 32] = encrypt.update(wrapped_key) + encrypt.final
-      bad_padding = assert_raises(OpenSSL::Cipher::CipherError) { api.decrypt_message(Base64.urlsafe_encode64(message), **keys) }
+      bad_padding = assert_raises(MixinBot::DecryptionError) { api.decrypt_message(Base64.urlsafe_encode64(message), **keys) }
 
       message = Base64.urlsafe_decode64(VECTORS.fetch('message'))
       message.setbyte(-1, message.getbyte(-1) ^ 1)
-      bad_tag = assert_raises(OpenSSL::Cipher::CipherError) { api.decrypt_message(Base64.urlsafe_encode64(message), **keys) }
+      bad_tag = assert_raises(MixinBot::DecryptionError) { api.decrypt_message(Base64.urlsafe_encode64(message), **keys) }
       assert_equal bad_tag.message, bad_padding.message
+      assert_kind_of OpenSSL::Cipher::CipherError, bad_tag.cause
+    end
+
+    def test_decrypt_message_failures_are_rescuable_as_mixin_bot_error
+      api = MixinBot.api
+      keys = { si: VECTORS.fetch('message_session'), sk: unpack('message_seed') }
+      message = Base64.urlsafe_decode64(VECTORS.fetch('message'))
+
+      bad_version = message.dup
+      bad_version.setbyte(0, 2)
+      bad_tag = message.dup
+      bad_tag.setbyte(-1, bad_tag.getbyte(-1) ^ 1)
+
+      cases = {
+        'another session' => -> { api.decrypt_message(VECTORS.fetch('message'), **keys, si: XIN_ID) },
+        'bad version byte' => -> { api.decrypt_message(Base64.urlsafe_encode64(bad_version), **keys) },
+        'truncated payload' => -> { api.decrypt_message(Base64.urlsafe_encode64(message.byteslice(0, 40)), **keys) },
+        'bad GCM tag' => -> { api.decrypt_message(Base64.urlsafe_encode64(bad_tag), **keys) },
+        'invalid base64' => -> { api.decrypt_message('***', **keys) }
+      }
+      cases.each do |label, decrypt|
+        error = assert_raises(MixinBot::DecryptionError, label, &decrypt)
+
+        assert_kind_of MixinBot::Error, error, label
+        assert_kind_of MixinBot::ArgumentError, error, label
+        refute MixinBot.retryable?(error), label
+      end
+    end
+
+    def test_argument_error_failures_are_rescuable_as_mixin_bot_error
+      assert_kind_of MixinBot::Error, assert_raises(MixinBot::ArgumentError) { MixinBot::Utils::Cursor.new(''.b).read_uint8 }
+      assert_kind_of MixinBot::Error,
+                     assert_raises(MixinBot::ArgumentError) { MixinBot.utils.decode_raw_transaction('ff') }
+      assert_kind_of MixinBot::Error, assert_raises(MixinBot::ArgumentError) { MVM::Registry.decode_users(''.b) }
+      refute_kind_of ::ArgumentError, MixinBot::ArgumentError.new('x')
     end
 
     def test_pin_uses_distinct_uint64_fields_and_go_ciphertext_can_be_read
