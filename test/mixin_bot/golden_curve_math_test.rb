@@ -130,7 +130,7 @@ module MixinBot
         if recorded['result'].present?
           assert_equal recorded['result'], decrypt.call
         else
-          assert_raises(MixinBot::ArgumentError, ::ArgumentError, OpenSSL::Cipher::CipherError, recorded['label'], &decrypt)
+          assert_raises(MixinBot::DecryptionError, recorded['label'], &decrypt)
         end
       end
     end
@@ -193,7 +193,7 @@ module MixinBot
       ciphertext = message_api.encrypt_message('aGVsbG8', sessions, sk: unhex(sender['sk']), pk: unhex(sender['pk']))
 
       assert_equal 'aGVsbG8=', decrypt.call(ciphertext, bob['si']) # decrypt_message returns padded base64
-      assert_raises(MixinBot::ArgumentError) { decrypt.call(ciphertext, TEST_UID) }
+      assert_raises(MixinBot::DecryptionError) { decrypt.call(ciphertext, TEST_UID) }
     end
 
     def test_decrypt_message_rejects_a_slot_cut_short
@@ -207,7 +207,7 @@ module MixinBot
 
       # keep the header, two whole slots and 10 bytes of the third
       cut = Base64.urlsafe_encode64(Base64.urlsafe_decode64(ciphertext).byteslice(0, 35 + (2 * 64) + 10), padding: false)
-      assert_raises(MixinBot::ArgumentError) { decrypt.call(cut) }
+      assert_raises(MixinBot::DecryptionError) { decrypt.call(cut) }
     end
 
     # After the recipient's slot the payload has to be whole: the previous
@@ -220,7 +220,7 @@ module MixinBot
       # the header, both slots and 6 bytes of the GCM nonce
       cut = Base64.urlsafe_encode64(Base64.urlsafe_decode64(ciphertext).byteslice(0, 35 + (2 * 64) + 6), padding: false)
 
-      error = assert_raises(MixinBot::ArgumentError) { message_api.decrypt_message(cut, sk: unhex(bob['sk']), si: bob['si']) }
+      error = assert_raises(MixinBot::DecryptionError) { message_api.decrypt_message(cut, sk: unhex(bob['sk']), si: bob['si']) }
       assert_match(/session count or length/, error.message)
     end
 

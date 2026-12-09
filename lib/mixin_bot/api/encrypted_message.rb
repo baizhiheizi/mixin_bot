@@ -303,25 +303,38 @@ module MixinBot
 
       # Validates the framing before unwrapping the session key. The
       # plaintext stays in the historically returned padded base64 format.
+      #
+      # @param data [String] base64url-encoded encrypted message
+      # @param sk [String] session private key seed (defaults to the configured one)
+      # @param si [String] session id the message must be addressed to (defaults to the configured one)
+      # @return [String] plaintext, padded base64url-encoded as it historically was
+      # @raise [MixinBot::DecryptionError] if the payload is malformed, is not
+      #   addressed to +si+, or its ciphertext fails authentication
+      # @raise [MixinBot::ArgumentError] if +si+ is not a UUID
+      #
       def decrypt_message(data, sk: nil, si: nil) # rubocop:disable Naming/MethodParameterName
-        bytes = Base64.urlsafe_decode64 data
+        begin
+          bytes = Base64.urlsafe_decode64 data
+        rescue ::ArgumentError => e
+          raise DecryptionError, e.message
+        end
 
         si ||= config.session_id
         sk ||= config.session_private_key[0...32]
 
-        raise ArgumentError, 'invalid encrypted message header' if bytes.bytesize < MESSAGE_HEADER_SIZE || bytes.getbyte(0) != 1
+        raise DecryptionError, 'invalid encrypted message header' if bytes.bytesize < MESSAGE_HEADER_SIZE || bytes.getbyte(0) != 1
 
         session_length = bytes.unpack1('v', offset: 1)
         prefix_size = MESSAGE_HEADER_SIZE + (session_length * SESSION_SLOT_SIZE)
         if session_length.zero? || bytes.bytesize < prefix_size + MESSAGE_NONCE_SIZE + MESSAGE_TAG_SIZE
-          raise ArgumentError, 'invalid encrypted message session count or length'
+          raise DecryptionError, 'invalid encrypted message session count or length'
         end
 
         session = packed_message_session(si)
         offset = MESSAGE_HEADER_SIZE.step(prefix_size - SESSION_SLOT_SIZE, SESSION_SLOT_SIZE).find do |position|
           bytes.byteslice(position, 16) == session
         end
-        raise ArgumentError, 'encrypted message recipient not found' unless offset
+        raise DecryptionError, 'encrypted message recipient not found' unless offset
 
         decrypt_message_payload(bytes, offset, prefix_size, sk)
       end
@@ -353,11 +366,15 @@ module MixinBot
         decrypter.auth_data = ''
         ciphertext = bytes[(prefix_size + MESSAGE_NONCE_SIZE)...-MESSAGE_TAG_SIZE]
         plaintext = decrypter.update(ciphertext) + decrypter.final
-        raise OpenSSL::Cipher::CipherError unless padding_valid
+        raise DecryptionError, 'invalid encrypted message ciphertext' unless padding_valid
 
         Base64.urlsafe_encode64(plaintext)
       rescue OpenSSL::Cipher::CipherError, OpenSSL::BNError
-        raise OpenSSL::Cipher::CipherError, 'invalid encrypted message ciphertext'
+        raise DecryptionError, 'invalid encrypted message ciphertext'
+      rescue ::ArgumentError => e
+        # e.g. a session secret JOSE refuses ('secret must be 32 bytes'): a
+        # decryption failure for the caller, not a stdlib leak.
+        raise DecryptionError, e.message
       end
     end
   end
