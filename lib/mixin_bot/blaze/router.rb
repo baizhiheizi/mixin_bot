@@ -25,7 +25,7 @@ module MixinBot
     #
     # Matching is first-registered-wins on the message category (aliases like
     # 'text' normalize to PLAIN_TEXT; raw categories pass through verbatim) or
-    # on a Hash of conditions ({action:, category:}) that must all hold.
+    # on a Hash of conditions (+action+, +category+) that must all hold.
     # Unmatched envelopes are logged and ignored.
     #
     # Handler exceptions are logged (:handler_error) and re-raised: the
@@ -123,8 +123,8 @@ module MixinBot
         ##
         # Sends content back to the message's sender in its conversation over
         # the HTTP message API. Supports PLAIN_TEXT (default) and PLAIN_POST;
-        # for anything richer, build params via the bound API (exposed by
-        # {Blaze::API helpers} on the api client) and send directly.
+        # for anything richer, build params via the bound API (its
+        # +blaze_send_*+ helpers) and send directly.
         #
         # @param content [String] text or post content
         # @param category [String] 'PLAIN_TEXT' or 'PLAIN_POST'
@@ -224,8 +224,8 @@ module MixinBot
       # Registers a route. Matchers:
       # - a category alias or raw category string/symbol ('text', 'app_card',
       #   'PLAIN_TEXT', ...);
-      # - a Hash of conditions, e.g. {action: 'CREATE_MESSAGE'} or
-      #   {category: 'text'} — all conditions must hold.
+      # - a Hash of conditions, e.g. +{action: 'CREATE_MESSAGE'}+ or
+      #   +{category: 'text'}+ — all conditions must hold.
       #
       # The handler is a Class (instantiated per message) or anything
       # responding to #call(message). Routes match in registration order;

@@ -61,7 +61,7 @@ module MixinBot
         setup_api_instance!
         res = with_spinner('POST /oauth/authorize') do
           api_instance.authorize_code(
-            user_id: options[:app_id],
+            app_id: options[:app_id],
             scope: options[:scope],
             pin: keystore['pin']
           )

@@ -73,10 +73,10 @@ module MVM
     end
 
     ##
-    # Performs a GET request.
+    # Performs a GET request; remaining keyword arguments become query
+    # parameters.
     #
     # @param path [String] the request path
-    # @param kwargs [Hash] query parameters
     # @return [Hash] the parsed response body
     #
     # @example
@@ -87,10 +87,10 @@ module MVM
     end
 
     ##
-    # Performs a POST request.
+    # Performs a POST request; remaining keyword arguments become the JSON
+    # request body.
     #
     # @param path [String] the request path
-    # @param kwargs [Hash] request body parameters
     # @return [Hash] the parsed response body
     #
     # @example

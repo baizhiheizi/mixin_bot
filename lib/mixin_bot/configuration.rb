@@ -18,12 +18,15 @@ module MixinBot
   # Configure globally:
   #
   #   MixinBot.configure do
-  #     app_id = 'your-app-id'
-  #     session_id = 'your-session-id'
-  #     session_private_key = 'your-private-key'
-  #     server_public_key = 'server-public-key'
-  #     spend_key = 'your-spend-key'
+  #     self.app_id = 'your-app-id'
+  #     self.session_id = 'your-session-id'
+  #     self.session_private_key = 'your-private-key'
+  #     self.server_public_key = 'server-public-key'
+  #     self.spend_key = 'your-spend-key'
   #   end
+  #
+  # The block runs against the configuration instance, so assign with
+  # +self.+: a bare +app_id = '...'+ only creates a local variable.
   #
   # Or create a specific configuration instance:
   #

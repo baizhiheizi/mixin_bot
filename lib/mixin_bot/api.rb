@@ -92,13 +92,13 @@ module MixinBot
   #
   # === Profile & Users
   # - me, safe_me, update_me - Bot profile operations
-  # - read_user, read_users, search_user - User lookup
+  # - user, fetch_users, search_user, create_user - User lookup and creation
   # - friends - List bot friends
   #
   # === Assets & Balance
   # - assets, asset - Read asset information
   # - ticker - Get asset ticker data
-  # - safe_assets - Read Safe API assets
+  # - fetch_assets, asset_balance - Safe asset lookups and balances
   #
   # === Transfers & Payments
   # - create_transfer, create_safe_transfer - Send payments
@@ -109,17 +109,15 @@ module MixinBot
   # === Messaging
   # - start_blaze_connect - Connect to Blaze WebSocket
   # - send_message - Send text/data messages
-  # - send_encrypted_messages - Send encrypted messages
+  # - post_encrypted_messages - Send encrypted messages
   #
-  # === Multisig & UTXOs
+  # === UTXOs & Multisig
   # - safe_outputs - Read unspent outputs
-  # - multisig_payments - Multisig payment operations
-  # - safe_ghost_keys - Generate ghost keys
+  # - create_safe_multisig_request - Multisig requests
+  # - create_safe_keys - Generate ghost keys
   #
-  # === NFT & Collectibles
-  # - create_collectible_request - Create NFT requests
-  # - read_collectibles - Read collectible tokens
-  # - inscriptions - Inscription operations
+  # === Inscriptions
+  # - collection, collectible - Read collections and items
   #
   # == Examples
   #
@@ -130,7 +128,7 @@ module MixinBot
   #
   # Read assets:
   #
-  #   assets = MixinBot.api.assets
+  #   assets = MixinBot.api.assets['data']
   #   assets.each do |asset|
   #     puts "#{asset['symbol']}: #{asset['balance']}"
   #   end
