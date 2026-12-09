@@ -92,7 +92,7 @@ end
 
 - `MixinBot.retryable?(error)` is the retry decision for API and transport errors. Retry a rate limit only after backing off; `RateLimitError#retry_after` is set when the server sends the header.
 - A retryable transport error does not prove that a write failed. Reconcile transfers by trace id before sending again.
-- Local validation raises `MixinBot::ArgumentError`, and the billing preflight raises `InsufficientAppBillingError`; neither is an `APIError`.
+- Local validation raises `MixinBot::ArgumentError`, and the billing preflight raises `InsufficientAppBillingError`; neither is an `APIError`. Both are `MixinBot::Error` subclasses, so `rescue MixinBot::Error` catches them alongside API failures. `API#decrypt_message` raises `MixinBot::DecryptionError` (also a `MixinBot::Error`, via `ArgumentError`) for a malformed payload, a message addressed to another session, or a ciphertext that fails authentication; those are data-driven and not retryable, so record and discard the message instead of retrying it.
 
 ## Find a method
 
