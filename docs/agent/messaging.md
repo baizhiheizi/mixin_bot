@@ -21,7 +21,7 @@ api.send_app_card_message(
 Each `send_*_message` helper takes one options hash and posts to `/messages`. [message.rb](../../lib/mixin_bot/api/message.rb) defines the full set: `api.send_text_message`, `api.send_post_message`, `api.send_image_message`, `api.send_file_message`, `api.send_sticker_message`, `api.send_contact_message`, `api.send_audio_message`, `api.send_video_message`, `api.send_live_message`, `api.send_location_message`, `api.send_app_card_message`, `api.send_app_button_group_message` and `api.send_transfer_message`.
 
 - `conversation_id` is the target conversation. To find a user's contact conversation, read it with `api.conversation_by_user_id(user_id)['data']` or create it with `api.create_contact_conversation(user_id)`.
-- `data` is a String for text-like categories and a JSON-serializable value for structured ones (for example `{ user_id: contact_id }` for a contact message).
+- `data` is a String for text-like categories and a JSON-serializable value for structured ones (for example `{ user_id: contact_id }` for a contact message). The helper base64-encodes it and sends it as `data_base64` in the request body.
 - `recipient_id`, `quote_message_id`, `representative_id` and `silent: true` are optional. Pass `message_id:` to choose your own idempotency key; otherwise each call generates a UUID.
 
 Lower-level building blocks: `api.plain_text(options)` and `api.app_card(options)` return a message payload, and `api.send_message(payload)` posts one payload or an array of them. `api.recall_message(message_id, recipient_id:)` recalls a message, and `api.acknowledge_message(message_id)` marks one as read.

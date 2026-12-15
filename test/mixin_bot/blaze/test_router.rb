@@ -198,7 +198,7 @@ module MixinBot
       assert_equal 1, @captured_bodies.size
       body = @captured_bodies.first
       assert_equal 'PLAIN_TEXT', body['category']
-      assert_equal 'pong', Base64.decode64(body['data'])
+      assert_equal 'pong', Base64.decode64(body['data_base64'])
       assert_equal 'user-1', body['recipient_id']
       assert_equal 'conv-1', body['conversation_id']
     end
@@ -206,7 +206,7 @@ module MixinBot
     def test_base_handler_reply_delegates_to_message
       MixinBot::Blaze::Router.new { on 'text', PongHandler }.call envelope
 
-      assert_equal 'pong', Base64.decode64(@captured_bodies.first['data'])
+      assert_equal 'pong', Base64.decode64(@captured_bodies.first['data_base64'])
     end
 
     def test_reply_rejects_unsupported_category
