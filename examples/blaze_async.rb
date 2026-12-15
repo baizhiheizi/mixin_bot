@@ -80,7 +80,7 @@ Async do |task|
         recipient_id: data['user_id'],
         message_id: SecureRandom.uuid,
         category: 'PLAIN_TEXT',
-        data_base64: Base64.urlsafe_encode64("echo: #{Base64.urlsafe_decode64(data['data'])}", padding: false)
+        data_base64: Base64.urlsafe_encode64("echo: #{Base64.urlsafe_decode64(data['data_base64'])}", padding: false)
       }
     )
   end

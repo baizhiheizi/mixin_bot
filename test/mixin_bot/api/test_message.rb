@@ -38,6 +38,32 @@ module MixinBot
       assert_requested :post, 'https://api.mixin.one/messages', body: hash_excluding('silent')
     end
 
+    def test_plain_message_payloads_use_data_base64_wire_field
+      payload = MixinBot.api.plain_text(conversation_id: @conversation_id, data: 'hello')
+      assert_equal Base64.encode64('hello'), payload[:data_base64]
+      refute payload.key?(:data)
+
+      contact = MixinBot.api.plain_contact(conversation_id: @conversation_id, data: { user_id: TEST_UID })
+      assert_equal({ 'user_id' => TEST_UID }, JSON.parse(Base64.decode64(contact[:data_base64])))
+      refute contact.key?(:data)
+
+      message_id = SecureRandom.uuid
+      recall = MixinBot.api.recall_message_params(message_id, recipient_id: TEST_UID)
+      assert_equal({ 'message_id' => message_id }, JSON.parse(Base64.decode64(recall[:data_base64])))
+      refute recall.key?(:data)
+    end
+
+    def test_send_text_message_posts_data_base64
+      MixinBot.api.send_text_message(
+        conversation_id: @conversation_id,
+        data: 'wire format'
+      )
+
+      assert_requested :post, 'https://api.mixin.one/messages',
+                       body: hash_including('data_base64' => Base64.encode64('wire format'))
+      assert_requested :post, 'https://api.mixin.one/messages', body: hash_excluding('data')
+    end
+
     def test_send_text_message
       message_id = SecureRandom.uuid
       res = MixinBot.api.send_text_message(

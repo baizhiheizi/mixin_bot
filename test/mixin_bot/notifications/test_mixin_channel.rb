@@ -84,7 +84,7 @@ module MixinBot
       assert_equal 1, @captured.size
       body = @captured.first
       assert_equal 'PLAIN_TEXT', body['category']
-      assert_equal 'payment received', Base64.decode64(body['data'])
+      assert_equal 'payment received', Base64.decode64(body['data_base64'])
       assert_equal 'notif-recipient', body['recipient_id']
     end
 
@@ -109,7 +109,7 @@ module MixinBot
 
       body = @captured.first
       assert_equal 'APP_CARD', body['category']
-      assert_equal card, JSON.parse(Base64.decode64(body['data']))
+      assert_equal card, JSON.parse(Base64.decode64(body['data_base64']))
     end
 
     def test_unresolvable_recipient_raises_for_noticed_to_capture

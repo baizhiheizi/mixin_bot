@@ -94,7 +94,7 @@ module MixinBot
           message_id: options[:message_id] || SecureRandom.uuid,
           # opt-in silent delivery; key is omitted unless requested (mirrors Go omitempty)
           silent: (options[:silent] ? true : nil),
-          data: Base64.encode64(data)
+          data_base64: Base64.encode64(data)
         }.compact
       end
 
