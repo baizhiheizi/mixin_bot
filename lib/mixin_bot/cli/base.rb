@@ -65,11 +65,10 @@ module MixinBot
 
     def api_method_owner(method_name)
       sym = method_name.to_sym
-      return 'MixinBot::API' if MixinBot::API.method_defined?(sym, false)
+      return 'MixinBot::API' unless MixinBot::API.method_defined?(sym)
 
-      MixinBot::API.included_modules.find do |mod|
-        mod.name&.start_with?('MixinBot::API::') && mod.method_defined?(sym, false)
-      end&.name || 'MixinBot::API'
+      owner = MixinBot::API.instance_method(sym).owner.name
+      owner&.start_with?('MixinBot::API::') ? owner : 'MixinBot::API'
     end
 
     def grouped_api_methods

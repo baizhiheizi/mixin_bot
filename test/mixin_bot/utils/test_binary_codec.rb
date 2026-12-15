@@ -137,6 +137,14 @@ module MixinBot
       assert_equal 5, cursor.read_int(2)
     end
 
+    def test_cursor_reads_unsigned_and_wide_fields_at_nonzero_offsets
+      cursor = MixinBot::Utils::Cursor.new("a#{"\xff".b * 8}\0#{"\xff".b * 127}z".b, 1)
+      assert_equal (2**64) - 1, cursor.read_int(8)
+      assert_raises(MixinBot::ArgumentError) { cursor.read_int(130) }
+      assert_equal (2**1016) - 1, cursor.read_int(128)
+      assert_equal 'z', cursor.read(1)
+    end
+
     def test_cursor_peek_does_not_advance_and_never_raises
       cursor = MixinBot::Utils::Cursor.new("\x00\x00\x01".b)
 

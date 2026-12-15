@@ -204,7 +204,13 @@ module MixinBot
         'recall' => 'MESSAGE_RECALL'
       }.freeze
 
-      attr_reader :api, :routes
+      attr_reader :api
+
+      # Callers can mutate the returned array, so use its live order from then on.
+      def routes
+        @route_index = nil
+        @routes
+      end
 
       ##
       # @param api [MixinBot::API] bot client bound to this router; replies and
@@ -216,6 +222,7 @@ module MixinBot
       def initialize(api: MixinBot.api, logger: nil, &)
         @api = api
         @routes = []
+        @route_index = {}
         @logger = logger || ->(level, detail) { warn "[mixin_blaze] #{level}: #{detail}" }
         instance_exec(&) if block_given?
       end
@@ -246,7 +253,12 @@ module MixinBot
           raise MixinBot::ArgumentError, "handler #{handler.inspect} must be a class or respond to #call"
         end
 
-        @routes << Route.new(compile_matcher(matcher), handler)
+        fields = compile_conditions(matcher)
+        @routes << Route.new(->(message) { fields && fields.all? { |key, value| message.public_send(key) == value } }, handler)
+        if @route_index && fields
+          # nil is a wildcard. Keep the earliest route for each pair.
+          (@route_index[fields[:category]] ||= {})[fields[:action]] ||= @routes.size - 1
+        end
         self
       end
 
@@ -261,7 +273,7 @@ module MixinBot
       #
       def call(raw)
         message = Message.new(raw, api: @api)
-        route = @routes.find { |candidate| candidate.matches?(message) }
+        route = matching_route(message)
 
         if route.nil?
           @logger.call(:unmatched, "action=#{message.action.inspect} category=#{message.category.inspect}")
@@ -301,32 +313,48 @@ module MixinBot
         raise
       end
 
-      def compile_matcher(matcher)
-        case matcher
-        when Hash
-          conditions = matcher.map { |key, value| compile_condition(key, value) }
-          ->(message) { conditions.all? { |condition| condition.call(message) } }
-        when String, Symbol
-          category = self.class.normalize_category(matcher)
-          ->(message) { message.category == category }
-        else
+      def matching_route(message)
+        index = @route_index
+        return @routes.find { |route| route.matches?(message) } unless index
+
+        category = index[message.category]
+        any = index[nil]
+        action = message.action
+        position = first_position(category, action)
+        wildcard = first_position(any, action)
+        position = wildcard if wildcard && (!position || wildcard < position)
+        @routes[position] if position
+      end
+
+      def first_position(actions, action)
+        return unless actions
+
+        exact = actions[action]
+        wildcard = actions[nil]
+        return exact unless wildcard
+
+        exact && exact < wildcard ? exact : wildcard
+      end
+
+      def compile_conditions(matcher)
+        matcher = { category: matcher } if matcher.is_a?(String) || matcher.is_a?(Symbol)
+        unless matcher.is_a?(Hash)
           raise MixinBot::ArgumentError,
                 "matcher must be a category alias or a conditions Hash, got #{matcher.inspect}"
         end
-      end
 
-      def compile_condition(key, value)
-        case key.to_sym
-        when :category
-          category = self.class.normalize_category(value)
-          ->(message) { message.category == category }
-        when :action
-          action = value.to_s
-          ->(message) { message.action == action }
-        else
-          raise MixinBot::ArgumentError,
-                "unknown route condition #{key.inspect} (supported: :category, :action)"
-        end
+        conditions = matcher.map do |key, value|
+          case key.to_sym
+          when :category then [:category, self.class.normalize_category(value)]
+          when :action then [:action, value.to_s.dup.freeze]
+          else
+            raise MixinBot::ArgumentError,
+                  "unknown route condition #{key.inspect} (supported: :category, :action)"
+          end
+        end.uniq
+        fields = conditions.to_h
+        # Conflicting string/symbol conditions cannot both match.
+        fields if fields.size == conditions.size
       end
     end
   end

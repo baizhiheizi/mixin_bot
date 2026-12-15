@@ -78,24 +78,7 @@ module MixinBot
 
       # base format of message params
       def base_encrypted_message_params(options)
-        data = options[:data].is_a?(String) ? options[:data] : options[:data].to_json
-        data_base64 = encrypt_message Base64.urlsafe_encode64(data, padding: false), options[:sessions]
-        session_ids = options[:sessions].map { |s| s['session_id'] || s[:session_id] }.compact.sort
-        checksum = MixinBot.utils.generate_user_checksum(options[:sessions])
-
-        {
-          conversation_id: options[:conversation_id],
-          recipient_id: options[:recipient_id],
-          representative_id: options[:representative_id],
-          category: options[:category],
-          quote_message_id: options[:quote_message_id],
-          message_id: options[:message_id] || SecureRandom.uuid,
-          data_base64:,
-          checksum:,
-          recipient_sessions: session_ids.map { |session_id| { session_id: } },
-          # Go's MessageRequest always serializes `silent`; default stays false
-          silent: (options[:silent] ? true : false)
-        }.compact
+        build_encrypted_message_params(options, prepare_recipient(options[:sessions]))
       end
 
       def send_encrypted_messages(messages)
@@ -135,35 +118,29 @@ module MixinBot
         unknown = kwargs.keys - token_keys
         raise ArgumentError, "unsupported options: #{unknown.join(', ')}" if unknown.any?
 
-        original = messages.map { |message| message.to_h.transform_keys(&:to_sym) }
-        seen_ids = []
-        pending = original.map do |message|
+        seen_ids = Set.new
+        original = messages.map do |options|
+          message = options.to_h.transform_keys(&:to_sym)
           raise ArgumentError, 'recipient_id is required' if message[:recipient_id].blank?
-          if message[:message_id] && seen_ids.include?(message[:message_id])
-            raise ArgumentError,
-                  "duplicate message_id #{message[:message_id]}"
-          end
 
           message[:message_id] ||= SecureRandom.uuid
-          seen_ids << message[:message_id]
+          raise ArgumentError, "duplicate message_id #{message[:message_id]}" unless seen_ids.add?(message[:message_id])
+
           message
         end
 
+        pending = original
         store = session_store || (@session_store ||= MixinBot::SessionStore.new)
         final_results = {}
         responses = nil
 
         2.times do |attempt|
           recipient_ids = pending.map { |message| message[:recipient_id] }.uniq
-          missing = recipient_ids.reject { |recipient_id| cached_encrypted_sessions(store, recipient_id).present? }
-          fetched = missing.any? ? fetch_encrypted_message_sessions!(missing, store, **kwargs) : {}
+          sessions_by_id = recipient_ids.to_h { |id| [id, cached_encrypted_sessions(store, id)] }
+          missing = recipient_ids.reject { |id| sessions_by_id[id] }
+          sessions_by_id.merge!(fetch_encrypted_message_sessions!(missing, store, **kwargs)) if missing.any?
 
-          requests = pending.map do |message|
-            sessions = cached_encrypted_sessions(store, message[:recipient_id]) || fetched[message[:recipient_id]]
-            raise ArgumentError, "no sessions found for recipient #{message[:recipient_id]}" if sessions.blank?
-
-            encrypted_message_request(message, sessions)
-          end
+          requests = encrypted_batch_requests(pending, sessions_by_id)
           responses = client.post '/encrypted_messages', *requests, **kwargs
 
           data = responses['data']
@@ -211,7 +188,7 @@ module MixinBot
         Array(response['data']).each do |session|
           owner = session['user_id'].presence
           owner = recipient_ids.first if owner.blank? && recipient_ids.one?
-          grouped[owner] = (grouped[owner] || []) + [session] if owner.present?
+          (grouped[owner] ||= []) << session if owner.present?
         end
 
         recipient_ids.each_with_object({}) do |recipient_id, resolved|
@@ -259,47 +236,91 @@ module MixinBot
       # Curve25519 public key, one (session id, iv, encrypted key) triple per
       # session, then the GCM nonce, ciphertext and tag. Returns it base64url-encoded.
       def encrypt_message(data, sessions = [], sk: nil, pk: nil) # rubocop:disable Naming/MethodParameterName
+        keys = prepare_message_keys(sessions, seed: sk, public_key: pk)
+        encrypt_message_bytes(Base64.urlsafe_decode64(data), keys)
+      end
+
+      private
+
+      # Scope derived keys to this attempt. A retry must use the refreshed sessions.
+      def encrypted_batch_requests(messages, sessions_by_id)
+        sender = message_sender_keys
+        recipients = sessions_by_id.transform_values { |sessions| prepare_recipient(sessions, sender:) }
+        messages.map { |message| build_encrypted_message_params(message, recipients.fetch(message[:recipient_id])) }
+      end
+
+      def prepare_recipient(sessions, sender: nil)
+        keys = prepare_message_keys(sessions, sender:)
+        ids = sessions.map { |session| session['session_id'] }.sort
+        { keys:, checksum: Digest::MD5.hexdigest(ids.join), sessions: ids.map { |session_id| { session_id: } } }
+      end
+
+      def build_encrypted_message_params(options, recipient)
+        data = options[:data].is_a?(String) ? options[:data] : options[:data].to_json
+        {
+          conversation_id: options[:conversation_id],
+          recipient_id: options[:recipient_id],
+          representative_id: options[:representative_id],
+          category: options[:category],
+          quote_message_id: options[:quote_message_id],
+          message_id: options[:message_id] || SecureRandom.uuid,
+          data_base64: encrypt_message_bytes(data, recipient[:keys]),
+          checksum: recipient[:checksum],
+          recipient_sessions: recipient[:sessions],
+          # Go's MessageRequest always serializes `silent`; default stays false
+          silent: (options[:silent] ? true : false)
+        }.compact
+      end
+
+      def message_sender_keys(seed = nil, public_key = nil)
+        seed ||= config.session_private_key[0...32]
+        public_key ||= config.session_private_key[32...]
+        [JOSE::JWA::Ed25519.secret_to_curve25519(seed), MixinBot.utils.ed25519_pk_to_curve25519(public_key)]
+      end
+
+      def prepare_message_keys(sessions, sender: nil, seed: nil, public_key: nil)
         unless sessions.is_a?(Array) && sessions.size.between?(1, 65_535) &&
                sessions.all? { |session| session.is_a?(Hash) && session.key?('session_id') && session.key?('public_key') }
           raise ArgumentError, 'invalid encrypted message recipient sessions'
         end
 
-        sk ||= config.session_private_key[0...32]
-        pk ||= config.session_private_key[32...]
+        curve_secret, curve_public = sender || message_sender_keys(seed, public_key)
+        header = [1, sessions.size].pack('Cv') << curve_public
+        slots = sessions.map do |session|
+          session_key = Base64.urlsafe_decode64(session['public_key'])
+          [packed_message_session(session['session_id']), MixinBot.utils.message_shared_key(curve_secret, session_key)]
+        end
+        [header, slots]
+      end
 
+      def encrypt_message_bytes(data, keys)
+        header, slots = keys
         encrypter = OpenSSL::Cipher.new('AES-128-GCM').encrypt
         key = encrypter.random_key
-        nounce = encrypter.random_iv
+        nonce = encrypter.random_iv
         encrypter.key = key
-        encrypter.iv = nounce
+        encrypter.iv = nonce
         encrypter.auth_data = ''
-        ciphertext = encrypter.update(Base64.urlsafe_decode64(data)) + encrypter.final + encrypter.auth_tag
 
-        bytes = [1, sessions.size].pack('Cv')
-        bytes << MixinBot.utils.ed25519_pk_to_curve25519(pk)
-        curve_secret = JOSE::JWA::Ed25519.secret_to_curve25519(sk)
+        bytes = header.dup
         wrapped_key = key + WRAPPED_KEY_PADDING
 
-        sessions.each do |session|
-          session_key = Base64.urlsafe_decode64(session['public_key'])
-          aes_key = MixinBot.utils.message_shared_key(curve_secret, session_key)
+        slots.each do |session_id, aes_key|
+          wrapper = OpenSSL::Cipher.new('AES-256-CBC').encrypt
+          wrapper.padding = 0
+          wrapper.key = aes_key
+          iv = wrapper.random_iv
+          wrapper.iv = iv
 
-          encrypter = OpenSSL::Cipher.new('AES-256-CBC').encrypt
-          encrypter.padding = 0
-          encrypter.key = aes_key
-          iv = encrypter.random_iv
-          encrypter.iv = iv
-
-          bytes << packed_message_session(session['session_id'])
-          bytes << iv
-          bytes << encrypter.update(wrapped_key) << encrypter.final
+          bytes << session_id << iv << wrapper.update(wrapped_key) << wrapper.final
         end
 
-        bytes << nounce
-        bytes << ciphertext
+        bytes << nonce << encrypter.update(data) << encrypter.final << encrypter.auth_tag
 
         Base64.urlsafe_encode64 bytes, padding: false
       end
+
+      public
 
       # Validates the framing before unwrapping the session key. The
       # plaintext stays in the historically returned padded base64 format.

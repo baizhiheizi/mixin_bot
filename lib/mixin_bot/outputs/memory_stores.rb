@@ -44,6 +44,8 @@ module MixinBot
 
       def initialize(clock: -> { Time.now })
         @records = {}
+        @pending = {}
+        @cursors = {}
         @sequence = 0
         @clock = clock
       end
@@ -68,29 +70,30 @@ module MixinBot
           recorded_at: @clock.call
         )
         @records[key] = receipt
+        (@pending[bot_app_id] ||= {})[receipt.id] = receipt
+        sequence = receipt.sequence
+        @cursors[bot_app_id] = sequence if sequence && (!@cursors[bot_app_id] || sequence > @cursors[bot_app_id])
         [receipt, :created]
       end
 
       def mark_enqueued!(receipt)
         receipt.enqueued_at = @clock.call
+        @pending[receipt.bot_app_id]&.delete(receipt.id)
+        receipt.enqueued_at
       end
 
       def unenqueued(bot_app_id:, older_than:)
-        @records.values.select do |receipt|
-          receipt.bot_app_id == bot_app_id &&
-            receipt.enqueued_at.nil? &&
-            receipt.recorded_at < older_than
-        end
+        pending = @pending[bot_app_id]
+        return [] unless pending
+
+        pending.each_value.select { |receipt| receipt.recorded_at < older_than }
       end
 
       # The poller's resume position: the newest output sequence this bot has
       # recorded — unique and monotonic, and the key the outputs API paginates
       # on (nil = fetch from the beginning).
       def cursor_value(bot_app_id:)
-        @records.values
-                .select { |receipt| receipt.bot_app_id == bot_app_id }
-                .filter_map(&:sequence)
-                .max
+        @cursors[bot_app_id]
       end
     end
   end

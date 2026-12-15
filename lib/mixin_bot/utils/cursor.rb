@@ -95,6 +95,11 @@ module MixinBot
       # @return [Integer]
       # @raise [MixinBot::ArgumentError] if fewer than +count+ bytes remain
       def read_int(count)
+        # Repeated shifts copy a growing big integer for every byte. Parse wide
+        # fields in native code, keeping the small-amount path allocation-free.
+        return read(count).unpack1('H*').to_i(16) if count > 8
+        return read_uint64 if count == 8
+
         ensure_available!(count)
         value = 0
         offset = @pos

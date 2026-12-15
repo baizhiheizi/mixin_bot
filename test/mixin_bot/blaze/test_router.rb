@@ -67,6 +67,34 @@ module MixinBot
       assert_empty RecordingHandler.handled
     end
 
+    def test_registration_order_beats_specificity_across_wildcards
+      matchers = [{}, :text, { action: 'CREATE_MESSAGE' }, { action: 'CREATE_MESSAGE', category: :text }]
+      matchers.permutation.each do |order|
+        router = MixinBot::Blaze::Router.new
+        router.on(:image) { :wrong_category }
+        order.each { |matcher| router.on(matcher) { matcher } }
+
+        assert_equal order.first, router.call(envelope)
+      end
+    end
+
+    def test_dispatch_respects_edits_to_the_exposed_route_list
+      router = MixinBot::Blaze::Router.new
+      router.on(:text) { :first }
+      router.on(:text) { :second }
+      router.routes.reverse!
+
+      assert_equal :second, router.call(envelope)
+    end
+
+    def test_mixed_string_and_symbol_conditions_must_all_match
+      router = MixinBot::Blaze::Router.new
+      router.on({ 'category' => :image, category: :text }) { :contradiction }
+      router.on({ 'category' => 'PLAIN_TEXT', category: :text }) { :text }
+
+      assert_equal :text, router.call(envelope)
+    end
+
     def test_unmatched_envelope_is_logged_and_ignored
       logs = []
       router = MixinBot::Blaze::Router.new(logger: ->(level, detail) { logs << [level, detail] }) do
