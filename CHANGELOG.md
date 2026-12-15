@@ -5,6 +5,33 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **`MixinBot.utils.oauth_access_token(method, uri, body = '', **kwargs)`** — builds the OAuth access-token JWT with the official `iss`, `aid`, `iat`, `exp`, `jti`, `sig`, `scp` claims (`sig` is the hex SHA-256 of `method + uri + body`; `request_id:` fixes `jti`). `API#sign_oauth_access_token` now delegates to it.
+- **Golden alignment tests** — `test/mixin_bot/official_alignment_test.rb` and `test/fixtures/golden/official_alignment.json` pin TIP bodies, decimal normalization, TIP signatures, PIN iterator, OAuth claims, authentication `request_id`, deterministic XIN ghost keys, Safe transaction build/sign bytes, multi-session message decryption, Safe output query parameters and UTXO selection to MixinNetwork/bot-api-go-client v3.27.0 and MixinNetwork/mixin v0.19.11 (cross-checked with @mixin.dev/mixin-node-sdk 7.7.0).
+
+### Changed
+
+- **BREAKING: TIP body and migration helpers now use the official wire format.** `tip_body` and `tip_body_for_raw_transaction_create`, `tip_body_for_withdrawal_create`, `tip_body_for_transfer`, `tip_body_for_phone_number_update`, `tip_body_for_emergency_contact_create`, `tip_body_for_address_add`, `tip_body_for_provisioning_update`, `tip_body_for_ownership_transfer` and `tip_body_for_sequencer_register` now return the raw 32-byte SHA-256 digest (binary String) instead of the plaintext `TIP:...` / `SEQUENCER:REGISTER:...` body; amount and fee arguments are normalized to the official `number.Decimal.Persist()` form before hashing (`"1.2300"` becomes `"1.23"`). `tip_migrate_body` returns the 64-digit hex of `pub || uint64_be(1)` and accepts only a 32-byte key or 64-digit hex; it no longer returns `TIP:MIGRATE:<key>`. `tip_body_for_verify` still returns the 32-digit timestamped string, now computed from exact nanoseconds rather than a float conversion, and `verify_pin`'s TIP branch encrypts that timestamp as the PIN iterator to match Go.
+
+  Migration: treat `tip_body*` results as the digest to pass to TIP signing/verification (do not hash them a second time); if you need the old plaintext, format the `TIP:...` string yourself and hash it once. For `tip_migrate_body`, use the returned hex directly as the TIP public-key payload (`pub + uint64_be(1)`) and drop the `TIP:MIGRATE:` prefix.
+
+- **BREAKING: `safe_outputs` and `build_utxos` follow Go defaults and ordering.** `safe_outputs` defaults `limit` to `250` (was `500`), no longer sends a default `order=ASC` or empty `asset`/`state`/`offset` query parameters, and omits `offset` unless it is positive. `build_utxos` now consumes API order instead of sorting unspent outputs by ascending amount and uses `limit: 250`. This changes the selected UTXO set and can affect higher-level helpers such as `asset_balance` and `collectibles` for accounts with more than 250 unspent outputs.
+
+  Migration: pass `limit: 500`, `order: 'ASC'`, or explicit `asset:`/`state:`/`offset:` to `safe_outputs` when you need the old query; paginate with `offset`/`order` for balances and complete scans rather than relying on the default limit; callers of `build_utxos` that depend on smallest-first selection should sort outputs or pass explicit `utxos:`.
+
+- **BREAKING: deterministic XIN ghost keys now require a spend key when `trace_id` is used.** `generate_xin_ghost_keys`, `MixAddress#request_or_generate_ghost_keys`, `generate_safe_keys`, `request_ghost_recipients_with_trace_id` and the `build_safe_transaction` / `create_safe_transfer` path accept an optional `spend_key:` keyword. For XIN recipients with a `trace_id`, ghost keys now use the official `traceHash`/`seedHash`/`privHash` derivation instead of random bytes; if neither `spend_key:` nor `MixinBot.config.spend_key` is set, generation raises `MixinBot::ArgumentError` (`invalid spend key`) where it previously returned random keys. Calls without `trace_id` keep the previous random behavior.
+
+  Migration: configure `config.spend_key` or pass `spend_key:` wherever XIN ghost keys are generated with a `trace_id`; update persisted/replayed ghost keys or tests that assumed random masks, or omit `trace_id` to retain random generation.
+
+- **BREAKING: OAuth access tokens now carry official claims.** `API#sign_oauth_access_token` emits `iss`, `aid`, `iat`, `exp`, `jti`, `sig`, `scp` instead of the previous `uid`/`sid`-style access-token claims. The old `_authorization_id:` keyword is still accepted as a fallback alongside the new `authorization_id:` keyword, but token consumers must read `iss`/`aid`.
+
+  Migration: update OAuth token verification and claim handling to the official OAuth claim names and verify `sig` against `SHA-256(method + uri + body)`.
+
+- **Compatible additions.** `API#access_token` now accepts an omitted `body`, and `API#sign_authentication_token_with_request_id` accepts the request id either as a fourth positional argument or as `request_id:` (old three-argument calls still work); `request_id` is now used as the JWT `jti` where it was previously ignored. `encrypt_tip_pin` gains optional `iterator:` and `is_spend_private_sum:` keywords and accepts a 32-byte Ed25519 seed, expanded to a signing key, while existing 64-byte signing-key calls keep working. The 6-digit legacy PIN flow is unchanged, and `decrypt_message` still returns padded base64.
+
 ## [3.2.0] - 2026-12-10
 
 ### Fixed

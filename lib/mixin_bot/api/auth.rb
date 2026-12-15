@@ -3,15 +3,18 @@
 module MixinBot
   class API
     module Auth
-      def sign_oauth_access_token(_authorization_id:, method:, uri:, body:, scope:, request_id: nil, **kwargs)
-        MixinBot.utils.access_token(
+      def sign_oauth_access_token(method:, uri:, body:, scope:, authorization_id: nil, request_id: nil, **kwargs)
+        authorization_id ||= kwargs[:_authorization_id]
+        raise ArgumentError, 'authorization_id is required' if authorization_id.blank?
+
+        MixinBot.utils.oauth_access_token(
           method,
           uri,
           body,
           exp_in: kwargs[:exp_in] || 300,
           scp: scope,
           app_id: kwargs[:app_id] || config.app_id,
-          session_id: kwargs[:session_id] || config.session_id,
+          authorization_id:,
           private_key: kwargs[:private_key] || config.session_private_key,
           request_id:
         )

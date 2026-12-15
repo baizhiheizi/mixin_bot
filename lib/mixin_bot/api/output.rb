@@ -13,11 +13,10 @@ module MixinBot
 
       def safe_outputs(**kwargs)
         asset = kwargs[:asset] || kwargs[:asset_id]
-        limit = kwargs[:limit] || 500
-        offset = kwargs[:offset] || ''
-        state = kwargs[:state] || ''
+        limit = kwargs[:limit] || 250
+        offset = kwargs[:offset]
+        state = kwargs[:state]
         access_token = kwargs[:access_token]
-        order = kwargs[:order] || 'ASC'
         members = kwargs[:members].presence || [config.app_id]
         threshold = kwargs[:threshold] || members.length
 
@@ -25,16 +24,16 @@ module MixinBot
 
         path = '/safe/outputs'
         params = {
-          asset:,
-          limit:,
-          offset:,
-          state:,
           members: members_hash,
           threshold:,
-          order:
-        }.compact
+          limit:
+        }
+        params[:offset] = offset if offset.present? && offset.to_i.positive?
+        params[:asset] = asset if asset.present?
+        params[:state] = state if state.present?
+        params[:order] = kwargs[:order] if kwargs[:order].present?
 
-        client.get path, **params, access_token:
+        client.get path, **params.compact, access_token:
       end
       alias outputs safe_outputs
 

@@ -225,7 +225,7 @@ module MixinBot
     # @example
     #   token = api.access_token('GET', '/me', '')
     #
-    def access_token(method, uri, body, **kwargs)
+    def access_token(method, uri, body = '', **kwargs)
       utils.access_token(
         method,
         uri,
@@ -234,12 +234,17 @@ module MixinBot
         scp: kwargs.delete(:scp) || 'FULL',
         app_id: config.app_id,
         session_id: config.session_id,
-        private_key: config.session_private_key
+        private_key: config.session_private_key,
+        request_id: kwargs.delete(:request_id)
       )
     end
     alias sign_authentication_token access_token
     alias sign_authentication_token_without_body access_token
-    alias sign_authentication_token_with_request_id access_token
+
+    def sign_authentication_token_with_request_id(method, uri, body, request_id = nil, **kwargs)
+      request_id ||= kwargs.delete(:request_id)
+      access_token(method, uri, body, request_id:, **kwargs)
+    end
 
     ##
     # Encodes a transaction hash to raw transaction format.

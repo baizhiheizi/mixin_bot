@@ -33,7 +33,7 @@ module MixinBot
       end
       alias create_ghost_keys create_safe_keys
 
-      def generate_safe_keys(recipients, trace_id: nil)
+      def generate_safe_keys(recipients, trace_id: nil, spend_key: nil)
         raise ArgumentError, 'recipients should be an array' unless recipients.is_a? Array
 
         ghost_keys = []
@@ -43,7 +43,9 @@ module MixinBot
           next if recipient[:mix_address].blank?
 
           if recipient[:members].all?(&->(m) { m.start_with? MixinBot::MAIN_ADDRESS_PREFIX })
-            ghost_keys[index] = MixinBot.utils.generate_xin_ghost_keys(recipient[:members], index).with_indifferent_access
+            ghost_keys[index] = MixinBot.utils.generate_xin_ghost_keys(
+              recipient[:members], index, trace_id:, spend_key:
+            ).with_indifferent_access
 
           elsif recipient[:members].none?(&->(m) { m.start_with? MixinBot::MAIN_ADDRESS_PREFIX })
             receivers = recipient[:members].map { |member| MixinBot.utils.normalize_uuid_member(member) }.sort
@@ -170,7 +172,7 @@ module MixinBot
           }
         end
 
-        ghosts = kwargs[:ghosts] || generate_safe_keys(recipients, trace_id: kwargs[:trace_id])
+        ghosts = kwargs[:ghosts] || generate_safe_keys(recipients, trace_id: kwargs[:trace_id], spend_key: kwargs[:spend_key])
 
         outputs = []
         recipients.each_with_index do |recipient, index|
@@ -276,13 +278,14 @@ module MixinBot
         create_safe_transfer(**kwargs)
       end
 
-      def request_ghost_recipients_with_trace_id(recipients, trace_id)
+      def request_ghost_recipients_with_trace_id(recipients, trace_id, spend_key: nil)
         generate_safe_keys(
           recipients.map do |r|
             r = r.with_indifferent_access
             { members: r[:members], threshold: r[:threshold], mix_address: r[:mix_address] }
           end,
-          trace_id:
+          trace_id:,
+          spend_key:
         )
       end
 

@@ -14,7 +14,7 @@ module MixinBot
           if pin.length > 6
             now = Time.now
             timestamp = (now.to_i * 1_000_000_000) + now.nsec
-            pin_base64 = encrypt_tip_pin pin, 'TIP:VERIFY:', timestamp.to_s.rjust(32, '0')
+            pin_base64 = encrypt_tip_pin pin, 'TIP:VERIFY:', timestamp.to_s.rjust(32, '0'), iterator: timestamp
 
             {
               pin_base64:,

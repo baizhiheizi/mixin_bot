@@ -27,7 +27,8 @@ module MixinBot
     def test_tip_body_for_withdrawal
       api = MixinBot::API.new
       body = api.tip_body_for_withdrawal_create('addr', '1', '0', SecureRandom.uuid, 'm')
-      assert body.start_with?('TIP:WITHDRAWAL:CREATE:')
+      assert_equal 32, body.bytesize
+      assert_match(/\A\h{64}\z/, body.unpack1('H*'))
     end
 
     def test_fetch_user_sessions_stub

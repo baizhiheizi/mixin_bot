@@ -140,7 +140,8 @@ module MixinBot
             amount:
           }],
           extra: memo,
-          trace_id: request_id
+          trace_id: request_id,
+          spend_key: kwargs[:spend_key]
         )
         raw = MixinBot.utils.encode_raw_transaction tx
 
@@ -192,17 +193,18 @@ module MixinBot
       #
       def build_utxos(asset_id:, amount:)
         amount = amount.to_d
-        outputs = safe_outputs(state: 'unspent', asset: asset_id, limit: 500)['data'].sort_by { |o| o['amount'].to_d }
+        outputs = safe_outputs(state: 'unspent', asset: asset_id, limit: 250)['data']
 
         utxos = []
+        total_in = BigDecimal('0')
         outputs.each do |output|
           break if utxos.size >= 256
 
           utxos << output
-          break if utxos.sum { |o| o['amount'].to_d } >= amount
+          total_in += output['amount'].to_d
+          break if total_in >= amount
         end
 
-        total_in = utxos.sum { |o| o['amount'].to_d }
         if total_in < amount
           raise MixinBot::UtxoInsufficientError.new(
             'insufficient utxo',

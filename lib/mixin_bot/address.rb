@@ -63,9 +63,9 @@ module MixinBot
       }
     end
 
-    def request_or_generate_ghost_keys(output_index = 0, api: MixinBot.api, trace_id: nil)
+    def request_or_generate_ghost_keys(output_index = 0, api: MixinBot.api, trace_id: nil, spend_key: nil)
       if xin_members.present?
-        MixinBot.utils.generate_xin_ghost_keys(xin_members, output_index)
+        MixinBot.utils.generate_xin_ghost_keys(xin_members, output_index, trace_id:, spend_key:)
       else
         hint = trace_id.present? ? MixinBot.utils.safe_ghost_hint(trace_id, output_index) : SecureRandom.uuid
         api.create_safe_keys(

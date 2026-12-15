@@ -69,7 +69,7 @@ module MixinBot
         # Mixin API rejects JWT tokens with a validity longer than 5 minutes.
         exp = (Time.now.utc + (kwargs[:exp_in] || 300)).to_i
         scp = kwargs[:scp] || 'FULL'
-        jti = SecureRandom.uuid
+        jti = kwargs[:request_id].presence || SecureRandom.uuid
         uid = kwargs[:app_id] || MixinBot.config.app_id
         sid = kwargs[:session_id] || MixinBot.config.session_id
         private_key = kwargs[:private_key] || MixinBot.config.session_private_key
@@ -84,20 +84,36 @@ module MixinBot
           scp:
         }
 
-        if private_key.blank?
-          raise ConfigurationNotValidError, 'private_key is required'
-        elsif private_key.size == 64
-          ed25519_jwt(payload, private_key) || begin
-            jwk = JOSE::JWK.from_okp [:Ed25519, private_key]
-            jws = JOSE::JWS.from({ 'alg' => 'EdDSA' })
-            JOSE::JWT.sign(jwk, jws, JOSE::JWT.from(payload)).compact
-          end
-        else
-          jwk = JOSE::JWK.from_pem private_key
-          jws = JOSE::JWS.from({ 'alg' => 'RS512' })
-          jwt = JOSE::JWT.from payload
-          JOSE::JWT.sign(jwk, jws, jwt).compact
-        end
+        sign_jwt_payload(payload, private_key)
+      end
+
+      ##
+      # Generates an OAuth access token (Go SignOauthAccessToken / Node
+      # signOauthAccessToken). Claims are iss, aid, iat, exp, jti, sig, scp.
+      def oauth_access_token(method, uri, body = '', **kwargs)
+        authorization_id = kwargs[:authorization_id]
+        raise ArgumentError, 'authorization_id is required' if authorization_id.blank?
+
+        sig = Digest::SHA256.hexdigest(method + uri + body.to_s)
+        now = Time.now.utc
+        iat = now.to_i
+        exp = (now + (kwargs[:exp_in] || 300)).to_i
+        scp = kwargs[:scp] || kwargs[:scope] || 'FULL'
+        jti = kwargs[:request_id].presence || SecureRandom.uuid
+        iss = kwargs[:app_id] || MixinBot.config.app_id
+        private_key = kwargs[:private_key] || MixinBot.config.session_private_key
+
+        payload = {
+          iss:,
+          aid: authorization_id,
+          iat:,
+          exp:,
+          jti:,
+          sig:,
+          scp:
+        }
+
+        sign_jwt_payload(payload, private_key)
       end
 
       ##
@@ -482,8 +498,15 @@ module MixinBot
         hash3 + hash4
       end
 
-      def generate_xin_ghost_keys(members, index)
-        scalar = scalar_from_bytes(SecureRandom.random_bytes(64)).to_bytes(256)
+      def generate_xin_ghost_keys(members, index, trace_id: nil, spend_key: nil)
+        raw_scalar =
+          if trace_id.present?
+            deterministic_xin_ghost_seed(trace_id, index, spend_key)
+          else
+            SecureRandom.random_bytes(64)
+          end
+
+        scalar = scalar_from_bytes(raw_scalar).to_bytes(256)
         keys = members.map do |member|
           payload = parse_main_address(member)
           derive_ghost_public_key(scalar, payload.byteslice(32, 32), payload.byteslice(0, 32), index).unpack1('H*')
@@ -542,6 +565,38 @@ module MixinBot
       end
 
       private
+
+      def deterministic_xin_ghost_seed(trace_id, output_index, spend_key)
+        valid_index = output_index.is_a?(Integer) && output_index.between?(0, (1 << 64) - 1)
+        raise ArgumentError, 'invalid ghost output index' unless valid_index
+
+        trace_hash = Digest::Blake3.digest(trace_id.to_s)
+        index_bytes = output_index.zero? ? ''.b : MixinBot::Utils.pack_int(output_index)
+        seed_hash = Digest::Blake3.digest(trace_hash + index_bytes)
+
+        decoded = MixinBot.utils.decode_key(spend_key || MixinBot.config.spend_key)
+        raise ArgumentError, 'invalid spend key' unless decoded.is_a?(String) && decoded.bytesize >= 32
+
+        priv_hash = Digest::Blake3.digest(seed_hash + decoded.byteslice(0, 32))
+        trace_hash + priv_hash
+      end
+
+      def sign_jwt_payload(payload, private_key)
+        if private_key.blank?
+          raise ConfigurationNotValidError, 'private_key is required'
+        elsif private_key.size == 64
+          ed25519_jwt(payload, private_key) || begin
+            jwk = JOSE::JWK.from_okp [:Ed25519, private_key]
+            jws = JOSE::JWS.from({ 'alg' => 'EdDSA' })
+            JOSE::JWT.sign(jwk, jws, JOSE::JWT.from(payload)).compact
+          end
+        else
+          jwk = JOSE::JWK.from_pem private_key
+          jws = JOSE::JWS.from({ 'alg' => 'RS512' })
+          jwt = JOSE::JWT.from payload
+          JOSE::JWT.sign(jwk, jws, jwt).compact
+        end
+      end
 
       def pin_bytes(pin)
         return MixinBot.utils.decode_key(pin) unless pin.is_a?(String)
