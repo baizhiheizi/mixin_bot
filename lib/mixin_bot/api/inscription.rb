@@ -48,7 +48,8 @@ module MixinBot
             threshold:,
             amount: utxo['amount']
           }],
-          extra: memo
+          extra: memo,
+          trace_id: request_id
         )
 
         # encode transaction

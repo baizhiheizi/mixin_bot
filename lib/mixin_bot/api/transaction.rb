@@ -19,7 +19,12 @@ module MixinBot
                                                                     })
 
         payload.each do |param|
+          receivers = param[:receivers]
+          raise ArgumentError, 'invalid receivers' unless receivers.is_a?(Array) && receivers.present? && receivers.all?(String)
+          raise ArgumentError, 'invalid index' unless param[:index].is_a?(Integer) && param[:index] >= 0
+
           param[:hint] ||= SecureRandom.uuid
+          raise ArgumentError, 'invalid hint' unless param[:hint].is_a?(String) && param[:hint].present?
         end
 
         path = '/safe/keys'
@@ -28,7 +33,7 @@ module MixinBot
       end
       alias create_ghost_keys create_safe_keys
 
-      def generate_safe_keys(recipients)
+      def generate_safe_keys(recipients, trace_id: nil)
         raise ArgumentError, 'recipients should be an array' unless recipients.is_a? Array
 
         ghost_keys = []
@@ -41,11 +46,13 @@ module MixinBot
             ghost_keys[index] = MixinBot.utils.generate_xin_ghost_keys(recipient[:members], index).with_indifferent_access
 
           elsif recipient[:members].none?(&->(m) { m.start_with? MixinBot::MAIN_ADDRESS_PREFIX })
+            receivers = recipient[:members].map { |member| MixinBot.utils.normalize_uuid_member(member) }.sort
+            hint = trace_id.present? ? MixinBot.utils.safe_ghost_hint(trace_id, index) : SecureRandom.uuid
             uuid_recipients.push(
               {
-                receivers: recipient[:members],
+                receivers:,
                 index:,
-                hint: SecureRandom.uuid
+                hint:
               }.with_indifferent_access
             )
           end
@@ -71,6 +78,7 @@ module MixinBot
       #  } ],
       #  ghosts: [ ghost ],
       #  extra: string,
+      #  trace_id: string,
       # }
       SAFE_RAW_TRANSACTION_ARGUMENTS = %i[utxos receivers].freeze
       def build_safe_transaction(**kwargs)
@@ -162,7 +170,7 @@ module MixinBot
           }
         end
 
-        ghosts = kwargs[:ghosts] || generate_safe_keys(recipients)
+        ghosts = kwargs[:ghosts] || generate_safe_keys(recipients, trace_id: kwargs[:trace_id])
 
         outputs = []
         recipients.each_with_index do |recipient, index|
@@ -268,12 +276,13 @@ module MixinBot
         create_safe_transfer(**kwargs)
       end
 
-      def request_ghost_recipients_with_trace_id(recipients, _trace_id)
+      def request_ghost_recipients_with_trace_id(recipients, trace_id)
         generate_safe_keys(
           recipients.map do |r|
             r = r.with_indifferent_access
             { members: r[:members], threshold: r[:threshold], mix_address: r[:mix_address] }
-          end
+          end,
+          trace_id:
         )
       end
 

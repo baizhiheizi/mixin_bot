@@ -42,6 +42,7 @@ module MixinBot
           @xin_members = args[:xin_members] || []
         end
 
+        @uuid_members = @uuid_members.map { |member| MixinBot.utils.normalize_uuid_member(member) } if @uuid_members.is_a?(Array)
         @threshold = args[:threshold]
         encode
       end
@@ -62,11 +63,11 @@ module MixinBot
       }
     end
 
-    def request_or_generate_ghost_keys(output_index = 0, api: MixinBot.api)
+    def request_or_generate_ghost_keys(output_index = 0, api: MixinBot.api, trace_id: nil)
       if xin_members.present?
         MixinBot.utils.generate_xin_ghost_keys(xin_members, output_index)
       else
-        hint = SecureRandom.uuid
+        hint = trace_id.present? ? MixinBot.utils.safe_ghost_hint(trace_id, output_index) : SecureRandom.uuid
         api.create_safe_keys(
           { receivers: (uuid_members + xin_members).sort, index: output_index, hint: }
         )['data'].first

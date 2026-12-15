@@ -27,6 +27,15 @@ module MixinBot
         }
       end
 
+      UUID_MEMBER_PATTERN = /\A(?:\h{32}|\h{8}-\h{4}-\h{4}-\h{4}-\h{12})\z/
+
+      def normalize_uuid_member(member)
+        valid = member.is_a?(String) && member.match?(UUID_MEMBER_PATTERN)
+        raise ArgumentError, 'invalid member UUID' unless valid
+
+        MixinBot::UUID.new(hex: member).unpacked.downcase
+      end
+
       def build_safe_recipient(**kwargs)
         members = kwargs[:members]
         threshold = kwargs[:threshold]

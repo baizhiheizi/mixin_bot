@@ -83,6 +83,24 @@ module MixinBot
       assert_requested(:get, "https://api.mixin.one/safe/multisigs/#{REQUEST_ID}", times: 1)
     end
 
+    def test_create_multisig_raw_tx_requires_array_receivers_and_senders
+      error = assert_raises(MixinBot::ArgumentError) do
+        MixinBot.api.create_multisig_raw_tx(
+          _asset_id: ASSET_ID, senders: [MixinBot.config.app_id], receivers: TEST_UID,
+          threshold: 1, inputs: SAMPLE_INPUTS, amount: '0.5', trace_id: SecureRandom.uuid
+        )
+      end
+      assert_equal 'receivers should be a non-empty array', error.message
+
+      error = assert_raises(MixinBot::ArgumentError) do
+        MixinBot.api.create_multisig_raw_tx(
+          _asset_id: ASSET_ID, senders: MixinBot.config.app_id, receivers: [TEST_UID],
+          threshold: 1, inputs: SAMPLE_INPUTS, amount: '0.5', trace_id: SecureRandom.uuid
+        )
+      end
+      assert_equal 'senders should be a non-empty array', error.message
+    end
+
     def test_create_multisig_raw_tx_calls_safe_keys_endpoint
       trace_id = SecureRandom.uuid
       MixinBot.api.create_multisig_raw_tx(

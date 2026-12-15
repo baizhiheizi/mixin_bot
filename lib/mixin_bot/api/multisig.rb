@@ -38,6 +38,12 @@ module MixinBot
 
       def create_multisig_raw_tx(_asset_id:, senders:, receivers:, threshold:, inputs:, amount:, trace_id:,
                                  extra: '')
+        raise ArgumentError, 'senders should be a non-empty array' unless senders.is_a?(Array) && senders.present?
+        raise ArgumentError, 'receivers should be a non-empty array' unless receivers.is_a?(Array) && receivers.present?
+
+        senders = senders.map { |member| MixinBot.utils.normalize_uuid_member(member) }
+        receivers = receivers.map { |member| MixinBot.utils.normalize_uuid_member(member) }
+
         out_hint = MixinBot.utils.unique_object_id(trace_id, 'OUTPUT', '0')
         change_hint = MixinBot.utils.unique_object_id(trace_id, 'OUTPUT', '1')
         keys = create_safe_keys(

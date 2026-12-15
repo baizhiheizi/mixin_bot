@@ -27,6 +27,14 @@ module MixinBot
       assert_equal mix_address.threshold, 1
     end
 
+    def test_mix_address_normalizes_uuid_member_format_preserving_order
+      members = [TEST_UID_2.upcase.delete('-'), TEST_UID]
+      mix_address = MixinBot::MixAddress.new(members:, threshold: 1)
+
+      assert_equal [TEST_UID_2, TEST_UID], mix_address.uuid_members
+      assert_equal MixinBot::MixAddress.new(members: [TEST_UID_2, TEST_UID], threshold: 1).address, mix_address.address
+    end
+
     def test_mix_address_preserves_member_order
       mix_address = MixinBot::MixAddress.new(
         members: [TEST_UID, TEST_UID_2],

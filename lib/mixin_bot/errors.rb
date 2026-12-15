@@ -83,16 +83,24 @@ module MixinBot
     end
 
     def formatted_message
+      extra_message =
+        case extra
+        when nil then ''
+        when String then extra
+        else extra.to_json
+        end
+
       format(
         '%<verb>s | %<path>s | %<body>s, errcode: %<code>s, errmsg: %<description>s, ' \
-        'request_id: %<request_id>s, server_time: %<server_time>s',
+        'request_id: %<request_id>s, server_time: %<server_time>s, extra: %<extra>s',
         verb: verb.to_s.upcase,
         path: path.to_s,
         body: body.to_s,
         code: code,
         description: description,
         request_id: request_id,
-        server_time: server_time
+        server_time: server_time,
+        extra: extra_message
       )
     end
 
