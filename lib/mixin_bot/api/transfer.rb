@@ -139,7 +139,8 @@ module MixinBot
             threshold:,
             amount:
           }],
-          extra: memo
+          extra: memo,
+          trace_id: request_id
         )
         raw = MixinBot.utils.encode_raw_transaction tx
 

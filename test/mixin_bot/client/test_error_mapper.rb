@@ -106,6 +106,8 @@ module MixinBot
         Client::ErrorMapper.raise_for!(verb: @verb, path: @path, body: @body, response:, result:)
       end
       assert_equal({ 'field' => 'name' }, error.extra)
+      assert_includes error.message, @body
+      assert_includes error.message, 'extra: {"field":"name"}'
     end
 
     def test_forbidden_error_maps_only_code403

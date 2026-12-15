@@ -401,6 +401,19 @@ module MixinBot
         MixinBot::UUID.new(raw: digest).unpacked
       end
 
+      # Stable ghost-key hint for a trace and output slot, matching the Go and
+      # Node SDKs: md5(traceHash || seedHash) where seedHash is blake3 of the
+      # 32-byte trace hash followed by the minimal big-endian output index.
+      def safe_ghost_hint(trace_id, output_index)
+        raise ArgumentError, 'trace_id is required' if trace_id.blank?
+        raise ArgumentError, 'invalid ghost output index' unless output_index.is_a?(Integer) && output_index >= 0
+
+        trace_hash = Digest::Blake3.digest(trace_id.to_s)
+        index_bytes = output_index.zero? ? ''.b : MixinBot::Utils.pack_int(output_index)
+        seed_hash = Digest::Blake3.digest(trace_hash + index_bytes)
+        unique_object_id(trace_hash.unpack1('H*'), seed_hash.unpack1('H*'))
+      end
+
       def generate_trace_from_hash(hash, output_index = 0)
         md5 = Digest::MD5.new
         md5 << hash
