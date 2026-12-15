@@ -127,7 +127,14 @@ report('decode (2 entries)') { MixinBot::Invoice.new(address: invoice_address) }
 puts '-- Address --'
 report('UUID.new(hex:).packed') { MixinBot::UUID.new(hex: UID).packed }
 report('MainAddress.new(public_key:).address') { MixinBot::MainAddress.new(public_key: PUBLIC_KEY).address }
-report('MainAddress.new(address:).public_key') { MixinBot::MainAddress.new(address: xin_address).public_key }
+report('XIN decode (repeated address)') { MixinBot::MainAddress.new(address: xin_address).public_key }
+# Cycle through more addresses than the validation cache can hold.
+addresses = Array.new(512) do |i|
+  spend = MixinBot.utils.ed25519_keypair(Digest::SHA256.digest(i.to_s)).first
+  MixinBot::MainAddress.new(public_key: spend + PUBLIC_KEY.byteslice(32, 32)).address
+end.cycle
+report('XIN decode (rotating 512 addresses)') { MixinBot::MainAddress.new(address: addresses.next).public_key }
+report('MixAddress.from_members (1 repeated XIN)') { MixinBot::MixAddress.from_members(members: [xin_address], threshold: 1) }
 report('MixAddress.from_members (2 UUIDs)') { MixinBot::MixAddress.from_members(members: UUID_MEMBERS, threshold: 2) }
 report('MixAddress.parse (2 UUIDs)') { MixinBot::MixAddress.parse(recipient.address) }
 report('MixAddress.parse (1 XIN)') { MixinBot::MixAddress.parse(xin_mix_address) }
@@ -148,4 +155,8 @@ if MixinBot.utils.respond_to?(:pack_uint16)
   report('pack_int') { MixinBot.utils.pack_int(150_000_000) }
   report('Cursor#read_uint16') { MixinBot::Utils::Cursor.new("\x08\xF0\xD1\x80".b).read_uint16 }
   report('Cursor#read_int') { MixinBot::Utils::Cursor.new("\x08\xF0\xD1\x80".b).read_int(4) }
+  [8, 32, 128].each do |size|
+    bytes = "\xff".b * size
+    report("Cursor#read_int (#{size} B)") { MixinBot::Utils::Cursor.new(bytes).read_int(size) }
+  end
 end

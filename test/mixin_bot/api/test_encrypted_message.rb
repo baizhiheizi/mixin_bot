@@ -172,19 +172,43 @@ module MixinBot
 
     def test_post_encrypted_messages_uses_custom_session_store
       recipient_id = SecureRandom.uuid
-      message_id = SecureRandom.uuid
+      ids = [SecureRandom.uuid, SecureRandom.uuid]
       cached = make_sessions(recipient_id)
       store = RecordingStore.new(recipient_id => cached)
-      stub_encrypted_messages([response_entry(message_id, recipient_id, 'SUCCESS')])
+      stub_encrypted_messages(ids.map { |id| response_entry(id, recipient_id, 'SUCCESS') })
 
       MixinBot.api.post_encrypted_messages(
-        [{ recipient_id:, category: 'ENCRYPTED_TEXT', data: 'custom store', message_id: }],
+        ids.map { |message_id| { recipient_id:, category: 'ENCRYPTED_TEXT', data: 'custom store', message_id: } },
         session_store: store
       )
 
-      assert_includes store.fetched, recipient_id
+      assert_equal [recipient_id], store.fetched
       assert_not_requested :post, 'https://api.mixin.one/sessions/fetch'
       assert_requested :post, 'https://api.mixin.one/encrypted_messages'
+    end
+
+    def test_encrypted_batch_uses_fresh_ciphertexts_and_refreshed_retry_keys
+      recipient_id = SecureRandom.uuid
+      sessions, original_key = make_sessions_with_keypair(recipient_id)
+      refreshed, new_key = make_sessions_with_keypair(recipient_id)
+      stub_sessions_fetch(recipient_id => refreshed)
+      first, second = Array.new(2) { SecureRandom.uuid }
+      posts = stub_encrypted_messages(
+        [response_entry(first, recipient_id, 'SUCCESS'), response_entry(second, recipient_id, 'FAILED')],
+        [response_entry(second, recipient_id, 'SUCCESS')]
+      )
+      messages = [first, second].map { |message_id| { recipient_id:, message_id:, category: 'ENCRYPTED_TEXT', data: 'hello' } }
+      MixinBot.api.post_encrypted_messages(messages, session_store: { recipient_id => sessions })
+
+      ciphertexts = posts.first.map { |request| request.fetch('data_base64') }
+      refute_equal ciphertexts.first, ciphertexts.last
+      ciphertexts.each do |ciphertext|
+        assert_equal Base64.urlsafe_encode64('hello'),
+                     MixinBot.api.decrypt_message(ciphertext, sk: original_key.last[0, 32], si: sessions.first['session_id'])
+      end
+      retry_data = posts.last.first.fetch('data_base64')
+      assert_equal Base64.urlsafe_encode64('hello'),
+                   MixinBot.api.decrypt_message(retry_data, sk: new_key.last[0, 32], si: refreshed.first['session_id'])
     end
 
     def test_post_encrypted_messages_stores_fetched_sessions

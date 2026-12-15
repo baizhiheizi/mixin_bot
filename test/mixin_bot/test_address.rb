@@ -65,6 +65,16 @@ module MixinBot
       assert_equal main_address.address, address
     end
 
+    def test_cached_xin_validation_is_isolated_from_mutable_inputs_and_results
+      address = MixinBot::MainAddress::STORAGE_ADDRESS.dup
+      expected = MixinBot.utils.parse_main_address(address).dup
+      MixinBot.utils.parse_main_address(address).clear
+      address[-1] = '1'
+
+      assert_raises(MixinBot::ArgumentError) { MixinBot.utils.parse_main_address(address) }
+      assert_equal expected, MixinBot.utils.parse_main_address(MixinBot::MainAddress::STORAGE_ADDRESS)
+    end
+
     def test_options_accept_string_keys
       mix_address = MixinBot::MixAddress.new('members' => [TEST_UID], 'threshold' => 1)
 

@@ -155,6 +155,13 @@ module MixinBot
   end
 
   class MainAddress
+    # Only fully validated public addresses enter this bounded FIFO. Encoding
+    # accepts arbitrary 64-byte strings, so it must never populate this cache.
+    VALIDATED_KEYS = {} # rubocop:disable Style/MutableConstant -- mutations are guarded by VALIDATED_KEYS_LOCK
+    VALIDATED_KEYS_LOCK = Mutex.new
+    VALIDATED_KEYS_LIMIT = 256
+    private_constant :VALIDATED_KEYS, :VALIDATED_KEYS_LOCK, :VALIDATED_KEYS_LIMIT
+
     STORAGE_ADDRESS = 'XINSwYaJPnKiwBWqXm4i3e3My9GKguReMRyB1sRSexeHcQ7V66RWsicAiR2dokcQ5kiJsfY5QbEjTcqRQRCxkEyENBaz4AeB'
 
     attr_accessor :public_key, :address
@@ -182,9 +189,15 @@ module MixinBot
     end
 
     def decode
-      raise ArgumentError, 'invalid address' unless address.start_with? MAIN_ADDRESS_PREFIX
+      # Snapshot mutable input before validating so the cache key always
+      # describes the exact bytes checked, even if another thread edits it.
+      source = String.new(address).freeze
+      raise ArgumentError, 'invalid address' unless source.start_with? MAIN_ADDRESS_PREFIX
 
-      data = MixinBot::Utils::Base58.decode(address[MAIN_ADDRESS_PREFIX.length..])
+      cached = VALIDATED_KEYS_LOCK.synchronize { VALIDATED_KEYS[source] }
+      return self.public_key = cached.dup if cached
+
+      data = MixinBot::Utils::Base58.decode(source[MAIN_ADDRESS_PREFIX.length..])
       raise ArgumentError, 'invalid XIN address length' unless data.bytesize == MAIN_ADDRESS_LENGTH + 4
 
       payload = data[...-4]
@@ -195,9 +208,11 @@ module MixinBot
       raise ArgumentError, 'invalid address' unless checksum[0...4] == data[-4..]
 
       validate_public_key(payload)
+      VALIDATED_KEYS_LOCK.synchronize do
+        VALIDATED_KEYS.shift if VALIDATED_KEYS.size >= VALIDATED_KEYS_LIMIT
+        VALIDATED_KEYS[source] = payload.dup.freeze
+      end
       self.public_key = payload
-
-      public_key
     end
 
     def self.burning_address
