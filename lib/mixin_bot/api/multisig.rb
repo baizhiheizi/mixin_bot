@@ -120,7 +120,8 @@ module MixinBot
           receivers: [{ members: receivers, threshold:, amount: }],
           change_receiver: { members: senders, threshold: input_threshold },
           extra:,
-          trace_id:
+          trace_id:,
+          spend_key: config.spend_key
         )
         MixinBot.utils.encode_raw_transaction(tx)
       end
@@ -237,11 +238,11 @@ module MixinBot
                 "multisig request #{request_id} was revoked by #{request['revoked_by']}"
         end
 
-        declared_hash = request['transaction_hash'].to_s
-        unless declared_hash.casecmp?(expected_hash)
+        declared_hash = request['transaction_hash']
+        if declared_hash.present? && !declared_hash.to_s.casecmp?(expected_hash)
           raise MixinBot::MultisigRequestMismatchError,
                 "signed multisig request #{request_id} transaction_hash mismatch: " \
-                "expected #{expected_hash}, got #{request['transaction_hash'].inspect}"
+                "expected #{expected_hash}, got #{declared_hash.inspect}"
         end
 
         returned_raw = request['raw_transaction']

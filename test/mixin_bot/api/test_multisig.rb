@@ -50,6 +50,12 @@ module MixinBot
       MixinApiStubs.register!
     end
 
+    def teardown
+      WebMock.reset!
+      MixinApiStubs.register!
+      super
+    end
+
     def test_create_safe_multisig_request_posts_to_safe_multisigs_path
       MixinBot.api.create_safe_multisig_request(REQUEST_ID, RAW_HEX)
       assert_requested(:post, 'https://api.mixin.one/safe/multisigs', times: 1)
@@ -697,7 +703,121 @@ module MixinBot
       assert_equal 1, MixinBot.utils.decode_raw_transaction(raw)[:outputs].size
     end
 
+    def test_create_safe_multisig_transfer_accepts_minimal_partial_sign_response
+      request_id = SecureRandom.uuid
+      stub_request(:post, 'https://api.mixin.one/safe/multisigs').to_return do |request|
+        item = JSON.parse(request.body).first
+        raw = item['raw']
+        hash = MixinBot::Transaction.new(hex: raw).decode.hash
+        { status: 200, headers: { 'Content-Type' => 'application/json' },
+          body: JSON.generate('data' => [{
+                                'request_id' => request_id,
+                                'transaction_hash' => hash,
+                                'raw_transaction' => raw,
+                                'signers' => [],
+                                'senders_threshold' => 2,
+                                'revoked_by' => '',
+                                'views' => ['55' * 32]
+                              }], 'error' => nil) }
+      end
+      stub_request(:post, "https://api.mixin.one/safe/multisigs/#{request_id}/sign").to_return do |_request|
+        { status: 200, headers: { 'Content-Type' => 'application/json' },
+          body: JSON.generate('data' => {
+                                'request_id' => request_id,
+                                'signers' => [MixinBot.config.app_id],
+                                'senders_threshold' => 2,
+                                'revoked_by' => ''
+                              }, 'error' => nil) }
+      end
+      threshold_two_utxo = MULTISIG_UTXO.merge(
+        'receivers' => [MixinBot.config.app_id, TEST_UID, TEST_UID_2],
+        'receivers_threshold' => 2
+      )
+
+      partial = MixinBot.api.create_safe_multisig_transfer(
+        utxos: [threshold_two_utxo],
+        members: TEST_UID,
+        threshold: 1,
+        amount: '0.5',
+        trace_id: request_id,
+        spend_key: SPEND_KEY
+      )
+      assert_instance_of MixinBot::Models::SafeMultisigRequest, partial
+      refute partial.signed?
+      assert_equal [MixinBot.config.app_id], partial['signers']
+
+      assert_raises(MixinBot::MultisigSigningIncompleteError) do
+        MixinBot.api.create_safe_multisig_transfer(
+          utxos: [threshold_two_utxo],
+          members: TEST_UID,
+          threshold: 1,
+          amount: '0.5',
+          trace_id: request_id,
+          spend_key: SPEND_KEY,
+          require_signed: true
+        )
+      end
+    end
+
+    def test_create_safe_multisig_transfer_signs_through_this_api_instance
+      api = dedicated_api
+      calls = []
+      api.define_singleton_method(:sign_safe_transaction) do |**kwargs|
+        calls << kwargs
+        tx = MixinBot.utils.decode_raw_transaction(kwargs[:raw])
+        tx[:signatures] = Array.new(tx[:inputs].size) { { 0 => '11' * 64 } }
+        MixinBot.utils.encode_raw_transaction(tx)
+      end
+
+      result = api.create_safe_multisig_transfer(
+        utxos: [MULTISIG_UTXO],
+        members: TEST_UID,
+        threshold: 1,
+        amount: '0.5',
+        trace_id: SecureRandom.uuid,
+        spend_key: SPEND_KEY
+      )
+
+      assert result.signed?
+      assert_equal 1, calls.size
+      assert_equal SPEND_KEY, calls.first[:spend_key]
+    end
+
+    def test_create_safe_transfer_signs_through_this_api_instance
+      api = dedicated_api
+      calls = []
+      api.define_singleton_method(:sign_safe_transaction) do |**kwargs|
+        calls << kwargs
+        tx = MixinBot.utils.decode_raw_transaction(kwargs[:raw])
+        tx[:signatures] = Array.new(tx[:inputs].size) { { 0 => '11' * 64 } }
+        MixinBot.utils.encode_raw_transaction(tx)
+      end
+
+      result = api.create_safe_transfer(
+        utxos: [SAMPLE_INPUTS.first],
+        members: TEST_UID,
+        threshold: 1,
+        amount: '0.5',
+        trace_id: SecureRandom.uuid,
+        spend_key: SPEND_KEY
+      )
+
+      assert_equal 1, calls.size
+      assert_equal MixinBot.utils.decode_key(SPEND_KEY), calls.first[:spend_key]
+      assert result.dig('data', 0, 'request_id')
+    end
+
     private
+
+    def dedicated_api
+      MixinBot::API.new(
+        app_id: MixinBot.config.app_id,
+        session_id: MixinBot.config.session_id,
+        session_private_key: MixinBot.config.session_private_key,
+        server_public_key: MixinBot.config.server_public_key,
+        spend_key: SPEND_KEY
+      )
+    end
 
     def build_unsigned_v5_raw(extra:)
       Transaction.new(

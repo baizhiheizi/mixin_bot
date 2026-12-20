@@ -172,7 +172,8 @@ module MixinBot
           }
         end
 
-        ghosts = kwargs[:ghosts] || generate_safe_keys(recipients, trace_id: kwargs[:trace_id], spend_key: kwargs[:spend_key])
+        ghosts = kwargs[:ghosts] || generate_safe_keys(recipients, trace_id: kwargs[:trace_id],
+                                                                   spend_key: kwargs[:spend_key].presence || config.spend_key)
 
         outputs = []
         recipients.each_with_index do |recipient, index|
