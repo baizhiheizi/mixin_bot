@@ -370,6 +370,77 @@ module MixinBot
       assert_not_requested :post, "https://api.mixin.one/safe/multisigs/#{request_id}/sign"
     end
 
+    def test_create_safe_multisig_transfer_rejects_missing_request_id
+      request_id = SecureRandom.uuid
+      stub_request(:post, 'https://api.mixin.one/safe/multisigs').to_return do |request|
+        raw = JSON.parse(request.body).first['raw']
+        { status: 200, headers: { 'Content-Type' => 'application/json' },
+          body: JSON.generate('data' => [{
+                                'transaction_hash' => Transaction.new(hex: raw).decode.hash,
+                                'raw_transaction' => raw,
+                                'signers' => [],
+                                'senders_threshold' => 1,
+                                'revoked_by' => '',
+                                'views' => ['55' * 32]
+                              }], 'error' => nil) }
+      end
+
+      error = assert_raises(MixinBot::MultisigRequestMismatchError) do
+        MixinBot.api.create_safe_multisig_transfer(
+          utxos: [MULTISIG_UTXO],
+          members: TEST_UID,
+          threshold: 1,
+          amount: '0.5',
+          trace_id: request_id,
+          spend_key: SPEND_KEY
+        )
+      end
+      assert_includes error.message, 'request_id mismatch'
+      assert_not_requested :post, "https://api.mixin.one/safe/multisigs/#{request_id}/sign"
+    end
+
+    def test_create_safe_multisig_transfer_accepts_case_variant_request_id
+      request_id = SecureRandom.uuid
+      returned_id = request_id.upcase
+      stub_request(:post, 'https://api.mixin.one/safe/multisigs').to_return do |request|
+        raw = JSON.parse(request.body).first['raw']
+        { status: 200, headers: { 'Content-Type' => 'application/json' },
+          body: JSON.generate('data' => [{
+                                'request_id' => returned_id,
+                                'transaction_hash' => Transaction.new(hex: raw).decode.hash,
+                                'raw_transaction' => raw,
+                                'signers' => [],
+                                'senders_threshold' => 1,
+                                'revoked_by' => '',
+                                'views' => ['55' * 32]
+                              }], 'error' => nil) }
+      end
+      stub_request(:post, "https://api.mixin.one/safe/multisigs/#{request_id}/sign").to_return do |request|
+        raw = JSON.parse(request.body)['raw']
+        { status: 200, headers: { 'Content-Type' => 'application/json' },
+          body: JSON.generate('data' => {
+                                'request_id' => returned_id,
+                                'transaction_hash' => Transaction.new(hex: raw).decode.hash,
+                                'raw_transaction' => raw,
+                                'signers' => [MixinBot.config.app_id],
+                                'senders_threshold' => 1,
+                                'revoked_by' => ''
+                              }, 'error' => nil) }
+      end
+
+      result = MixinBot.api.create_safe_multisig_transfer(
+        utxos: [MULTISIG_UTXO],
+        members: TEST_UID,
+        threshold: 1,
+        amount: '0.5',
+        trace_id: request_id,
+        spend_key: SPEND_KEY
+      )
+
+      assert result.signed?
+      assert_equal returned_id, result['request_id']
+    end
+
     def test_create_safe_multisig_transfer_rejects_mismatched_request_id
       request_id = SecureRandom.uuid
       returned_id = SecureRandom.uuid

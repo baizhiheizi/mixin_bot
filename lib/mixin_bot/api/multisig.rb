@@ -208,7 +208,7 @@ module MixinBot
 
       def verify_multisig_request_id!(request, request_id:, label: 'multisig request')
         returned_id = request['request_id']
-        return if returned_id.blank? || returned_id.to_s == request_id.to_s
+        return if returned_id.present? && returned_id.to_s.casecmp?(request_id.to_s)
 
         raise MixinBot::MultisigRequestMismatchError,
               "#{label} #{request_id} request_id mismatch: expected #{request_id}, got #{returned_id.inspect}"
