@@ -206,6 +206,14 @@ module MixinBot
         end
       end
 
+      def verify_multisig_request_id!(request, request_id:, label: 'multisig request')
+        returned_id = request['request_id']
+        return if returned_id.blank? || returned_id.to_s == request_id.to_s
+
+        raise MixinBot::MultisigRequestMismatchError,
+              "#{label} #{request_id} request_id mismatch: expected #{request_id}, got #{returned_id.inspect}"
+      end
+
       def verify_safe_multisig_request!(request, expected_hash:, request_id:)
         raise MixinBot::MultisigRequestMismatchError, "missing multisig request #{request_id}" unless request
 
@@ -213,6 +221,8 @@ module MixinBot
           raise MixinBot::MultisigRequestRevokedError,
                 "multisig request #{request_id} was revoked by #{request['revoked_by']}"
         end
+
+        verify_multisig_request_id!(request, request_id:)
 
         returned_hash = safe_multisig_payload_hash(request['raw_transaction'], request_id:)
         unless returned_hash.casecmp?(expected_hash)
@@ -237,6 +247,8 @@ module MixinBot
           raise MixinBot::MultisigRequestRevokedError,
                 "multisig request #{request_id} was revoked by #{request['revoked_by']}"
         end
+
+        verify_multisig_request_id!(request, request_id:, label: 'signed multisig request')
 
         declared_hash = request['transaction_hash']
         if declared_hash.present? && !declared_hash.to_s.casecmp?(expected_hash)
@@ -263,6 +275,8 @@ module MixinBot
           raise MixinBot::MultisigRequestRevokedError,
                 "transaction request #{request_id} was revoked by #{request['revoked_by']}"
         end
+
+        verify_multisig_request_id!(request, request_id:, label: 'transaction request')
 
         expected_hash = safe_multisig_payload_hash(raw, request_id:)
         returned_hash = safe_multisig_payload_hash(request['raw_transaction'], request_id:)
