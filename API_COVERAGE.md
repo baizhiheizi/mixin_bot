@@ -61,7 +61,7 @@ Status values: `done` | `alias` | `n/a` (CLI-only / config / platform-specific)
 | FetchPendingSafeDeposits | `API#pending_safe_deposits` | GET `/safe/deposits` | done |
 | CreateDepositEntry | `API#safe_deposit_entries` | POST `/safe/deposit/entries` | done |
 | **Transactions (Safe)** |
-| SendTransaction* | `API#create_safe_transfer` | pipeline | done |
+| SendTransaction* | `API#create_safe_transfer` | pipeline; auto-routes multisig UTXOs | done |
 | GetTransactionById* | `API#safe_transaction` | GET `/safe/transactions/:id` | done |
 | VerifyRawTransaction | `API#verify_raw_transaction` | POST `/safe/transaction/requests` | done |
 | SendRawTransaction | `API#send_safe_transaction` | POST `/safe/transactions` | done |
@@ -75,6 +75,8 @@ Status values: `done` | `alias` | `n/a` (CLI-only / config / platform-specific)
 | SendKernelTransactionFromAccount | `API#send_kernel_transaction_from_account` | documented N/I | done |
 | **Multisig** |
 | CreateSafeMultisigRequest | `API#create_safe_multisig_request` | POST `/safe/multisigs` | done |
+| CreateSafeMultisigTransfer | `API#create_safe_multisig_transfer` | pipeline: POST `/safe/multisigs`, sign, POST `/safe/multisigs/:id/sign` | done |
+| SafeMultisigRequest status | `Models::SafeMultisigRequest#signed?` / `#revoked?` / `#assert_signed!` | local | done |
 | FetchSafeMultisigRequest | `API#safe_multisig_request` | GET `/safe/multisigs/:id` | done |
 | ReadMultisigs* | `API#read_multisigs` / `#legacy_outputs` | GET `/multisigs/outputs` | done |
 | CreateMultisig / Sign / Unlock / Cancel | `API#create_*_multisig_*` | legacy paths | done |

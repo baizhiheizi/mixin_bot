@@ -50,7 +50,7 @@ api.create_transfer(
 )
 ```
 
-Keyword-form `create_transfer` runs the Safe pipeline: select unspent outputs, build, verify, sign with `spend_key`, and submit. The older PIN-based `POST /transfers` API is deprecated.
+Keyword-form `create_transfer` runs the Safe pipeline: select unspent outputs, build, verify, sign with `spend_key`, and submit. Inputs belonging to a multi-member Safe UTXO (including 1-of-2 wallets) are routed through the Safe multisig API automatically; call `api.create_safe_multisig_transfer` directly (see the [SDK cookbook](https://github.com/an-lee/mixin_bot/blob/main/docs/agent/cookbook.md#send-a-safe-transfer)) for explicit receivers or multi-step signing. The older PIN-based `POST /transfers` API is deprecated.
 
 ### HTTP responses
 

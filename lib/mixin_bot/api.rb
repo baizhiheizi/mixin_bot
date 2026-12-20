@@ -102,6 +102,7 @@ module MixinBot
   #
   # === Transfers & Payments
   # - create_transfer, create_safe_transfer - Send payments
+  # - create_safe_multisig_transfer - Spend multi-member Safe UTXOs through the multisig API
   # - build_safe_transaction - Build raw transactions
   # - sign_safe_transaction - Sign transactions
   # - send_safe_transaction - Submit signed transactions

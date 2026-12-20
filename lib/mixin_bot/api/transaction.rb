@@ -307,8 +307,10 @@ module MixinBot
           raise ArgumentError, 'transaction does not have canonical unsigned bytes'
         end
 
-        utxos = kwargs[:utxos]
         request = kwargs[:request]
+        verify_safe_sign_request!(raw:, request:)
+
+        utxos = kwargs[:utxos]
         spend_key = MixinBot.utils.decode_key(kwargs[:spend_key]) || config.spend_key
         spend_key = Digest::SHA512.digest spend_key[...32]
 

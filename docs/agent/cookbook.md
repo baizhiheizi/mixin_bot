@@ -60,6 +60,19 @@ The CLI prints `data.transaction_hash` on success. The [pipeline](../../lib/mixi
 
 - **Unknown outcome:** a timeout or connection error can leave a submitted transfer in doubt. Do not generate a new trace id. Check `api.safe_snapshot_by_trace(trace_id)` or `api.safe_transaction(trace_id)`, and resend with the same trace id only when nothing landed; the network deduplicates on it.
 - **Multisig recipients:** pass `members: [id1, id2, id3], threshold: 2` for a 2-of-3 output.
+- **Spending multisig UTXOs:** outputs with more than one receiver (including a 1-of-2 wallet with threshold 1) cannot use `/safe/transaction/requests`; `create_safe_transfer` routes those inputs to the Safe multisig pipeline automatically, or call `api.create_safe_multisig_transfer` directly. It accepts `members:`/`threshold:`/`amount:` like `create_safe_transfer`, or an explicit `receivers:` array for multiple outputs, UUID or `XIN` members, and any threshold:
+
+  ```ruby
+  request = api.create_safe_multisig_transfer(
+    utxos: multisig_utxos,
+    receivers: [{ members: [recipient_id], threshold: 1, amount: '0.01' }],
+    trace_id: trace_id,
+    spend_key: spend_key
+  )
+  request.signed? # also #revoked? and #assert_signed!
+  ```
+
+  Before signing, the method verifies that the API's `raw_transaction` decodes to the same unsigned Blake3 payload hash as the locally built transaction. Tampered payloads raise `MixinBot::MultisigRequestMismatchError`, revoked requests raise `MixinBot::MultisigRequestRevokedError`, and a request below threshold is returned for the other members to sign unless `require_signed: true` is passed, which raises `MixinBot::MultisigSigningIncompleteError`. Reusing a trace id that is already signed returns the request without signing again.
 - **Lower-level steps:** `build_utxos`, `build_safe_transaction`, `verify_raw_transaction`, `sign_safe_transaction` and `send_safe_transaction` are available individually.
 
 `create_transfer` with keyword arguments is an alias for the Safe pipeline. The older form `create_transfer(pin, opponent_id:, ...)` sends through the deprecated `POST /transfers` API and warns once; avoid it in new code.

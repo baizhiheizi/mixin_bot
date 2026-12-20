@@ -130,6 +130,7 @@ module MixinBot
 
         # step 1: select inputs
         utxos ||= build_utxos(asset_id:, amount:)
+        return create_safe_multisig_transfer(**kwargs, utxos:) if multisig_utxos?(utxos)
 
         # step 2: build transaction
         tx = build_safe_transaction(
@@ -146,14 +147,16 @@ module MixinBot
         raw = MixinBot.utils.encode_raw_transaction tx
 
         # step 3: verify transaction
-        request = create_safe_transaction_request(request_id, raw)['data']
+        requests = create_safe_transaction_request(request_id, raw)['data']
+        request = requests.is_a?(Array) ? requests.first : requests
+        verify_safe_transaction_request!(request, raw:, request_id:)
 
         # step 4: sign transaction
         spend_key = MixinBot.utils.decode_key(kwargs[:spend_key]) || config.spend_key
-        signed_raw = MixinBot.api.sign_safe_transaction(
+        signed_raw = sign_safe_transaction(
           raw:,
           utxos:,
-          request: request[0],
+          request:,
           spend_key:
         )
 
