@@ -55,6 +55,44 @@ module MixinBot
       assert_equal record.trace_id, @submitted.first['request_id']
     end
 
+    # ---- multisig: wait for co-signers and confirm from snapshot ----
+
+    def test_partial_multisig_request_reconciles_from_the_trace_snapshot
+      record = transfer
+      response = multisig_request(trace_id: record.trace_id, signers: [MixinBot.config.app_id], threshold: 2)
+      mixin_api = fixed_transfer_api(response)
+
+      MixinBot::Transfers::Performer.new(record, api: mixin_api).perform
+
+      assert_equal 'reconciling', record.state
+      assert_nil record.transaction_hash
+      assert_match(/awaiting co-signers/, record.error)
+
+      snapshot_stub = stub_request(:get, "https://api.mixin.one/safe/snapshots/trace/#{record.trace_id}")
+                      .to_return(status: 200, headers: { 'Content-Type' => 'application/json' },
+                                 body: JSON.generate({ 'data' => { 'snapshot_id' => 'snap-1',
+                                                                   'transaction_hash' => 'ff' * 32 },
+                                                       'error' => nil }))
+
+      assert_equal :confirmed, record.reconcile!
+      assert_equal 'confirmed', record.state
+      assert_equal 'ff' * 32, record.transaction_hash
+    ensure
+      remove_request_stub(snapshot_stub) if snapshot_stub
+    end
+
+    def test_signed_multisig_request_waits_for_snapshot_confirmation
+      record = transfer
+      response = multisig_request(trace_id: record.trace_id, signers: [MixinBot.config.app_id], threshold: 1)
+      mixin_api = fixed_transfer_api(response)
+
+      MixinBot::Transfers::Performer.new(record, api: mixin_api).perform
+
+      assert_equal 'reconciling', record.state
+      assert_nil record.transaction_hash
+      assert_match(/awaiting network confirmation/, record.error)
+    end
+
     # ---- definitive rejection: failed, never retried ----
 
     def test_definitive_rejection_marks_the_transfer_failed
@@ -143,6 +181,24 @@ module MixinBot
       assert_equal 'failed', record.state
     ensure
       remove_request_stub(snapshot_stub)
+    end
+
+    private
+
+    def multisig_request(trace_id:, signers:, threshold:)
+      MixinBot::Models::SafeMultisigRequest.new(
+        'request_id' => trace_id,
+        'transaction_hash' => 'aa' * 32,
+        'signers' => signers,
+        'senders_threshold' => threshold,
+        'revoked_by' => ''
+      )
+    end
+
+    def fixed_transfer_api(response)
+      api = Object.new
+      api.define_singleton_method(:create_safe_transfer) { |**_kwargs| response }
+      api
     end
   end
 end

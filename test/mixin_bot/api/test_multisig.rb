@@ -117,6 +117,22 @@ module MixinBot
       assert_equal 'senders should be a non-empty array', error.message
     end
 
+    def test_create_multisig_raw_tx_rejects_threshold_exceeding_receivers
+      error = assert_raises(MixinBot::ArgumentError) do
+        MixinBot.api.create_multisig_raw_tx(
+          _asset_id: ASSET_ID,
+          senders: [MixinBot.config.app_id],
+          receivers: [TEST_UID],
+          threshold: 2,
+          inputs: SAMPLE_INPUTS,
+          amount: '0.5',
+          trace_id: SecureRandom.uuid
+        )
+      end
+      assert_equal 'threshold cannot exceed receivers', error.message
+      assert_not_requested :post, 'https://api.mixin.one/safe/keys'
+    end
+
     def test_create_multisig_raw_tx_calls_safe_keys_endpoint
       trace_id = SecureRandom.uuid
       MixinBot.api.create_multisig_raw_tx(
@@ -928,6 +944,56 @@ module MixinBot
           require_signed: true
         )
       end
+    end
+
+    def test_create_safe_multisig_transfer_does_not_resign_partial_request_already_signed_by_member
+      request_id = SecureRandom.uuid
+      threshold_two_utxo = MULTISIG_UTXO.merge(
+        'receivers' => [MixinBot.config.app_id, TEST_UID, TEST_UID_2],
+        'receivers_threshold' => 2
+      )
+      stub_request(:post, 'https://api.mixin.one/safe/multisigs').to_return do |request|
+        raw = JSON.parse(request.body).first['raw']
+        hash = MixinBot::Transaction.new(hex: raw).decode.hash
+        { status: 200, headers: { 'Content-Type' => 'application/json' },
+          body: JSON.generate('data' => [{
+                                'request_id' => request_id,
+                                'transaction_hash' => hash,
+                                'raw_transaction' => raw,
+                                'signers' => [MixinBot.config.app_id],
+                                'senders_threshold' => 2,
+                                'revoked_by' => '',
+                                'views' => ['55' * 32]
+                              }], 'error' => nil) }
+      end
+
+      partial = MixinBot.api.create_safe_multisig_transfer(
+        utxos: [threshold_two_utxo],
+        members: TEST_UID,
+        threshold: 1,
+        amount: '0.5',
+        trace_id: request_id,
+        spend_key: SPEND_KEY
+      )
+
+      assert_instance_of MixinBot::Models::SafeMultisigRequest, partial
+      refute partial.signed?
+      assert_equal [MixinBot.config.app_id], partial['signers']
+      assert_requested :post, 'https://api.mixin.one/safe/multisigs', times: 1
+
+      assert_raises(MixinBot::MultisigSigningIncompleteError) do
+        MixinBot.api.create_safe_multisig_transfer(
+          utxos: [threshold_two_utxo],
+          members: TEST_UID,
+          threshold: 1,
+          amount: '0.5',
+          trace_id: request_id,
+          spend_key: SPEND_KEY,
+          require_signed: true
+        )
+      end
+      assert_requested :post, 'https://api.mixin.one/safe/multisigs', times: 2
+      assert_not_requested :post, "https://api.mixin.one/safe/multisigs/#{request_id}/sign"
     end
 
     def test_create_safe_multisig_transfer_signs_through_this_api_instance

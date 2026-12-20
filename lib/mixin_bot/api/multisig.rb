@@ -93,7 +93,10 @@ module MixinBot
 
         request = extract_safe_multisig_request(create_safe_multisig_request(request_id, raw))
         verify_safe_multisig_request!(request, expected_hash:, request_id:)
-        return request if request.signed?
+        if request.signed? || multisig_signed_by_member?(request)
+          request.assert_signed! if multisig_require_signed?(kwargs)
+          return request
+        end
 
         signed_raw = sign_safe_transaction(
           raw:,
@@ -109,10 +112,20 @@ module MixinBot
         signed_request
       end
 
+      ##
+      # Builds a Safe multisig raw transaction.
+      #
+      # +threshold+ sizes the receiver output and must not exceed
+      # +receivers.length+. The change output uses the input UTXOs'
+      # +receivers_threshold+, and no change output is built on an exact match.
+      #
+      # @return [String] hex-encoded unsigned Safe transaction
       def create_multisig_raw_tx(_asset_id:, senders:, receivers:, threshold:, inputs:, amount:, trace_id:,
                                  extra: '')
         raise ArgumentError, 'senders should be a non-empty array' unless senders.is_a?(Array) && senders.present?
         raise ArgumentError, 'receivers should be a non-empty array' unless receivers.is_a?(Array) && receivers.present?
+        raise ArgumentError, 'threshold must be a positive integer' unless threshold.is_a?(Integer) && threshold.positive?
+        raise ArgumentError, 'threshold cannot exceed receivers' if threshold > receivers.length
 
         input_threshold = utxo_value(inputs.first, 'receivers_threshold') || threshold
         tx = build_safe_transaction(
@@ -162,6 +175,13 @@ module MixinBot
 
       def multisig_require_signed?(kwargs)
         %i[require_signed require_threshold assert_signed assert_threshold].any? { |key| kwargs[key] }
+      end
+
+      def multisig_signed_by_member?(request)
+        member_id = config.app_id.to_s
+        return false if member_id.blank?
+
+        Array(request['signers']).any? { |signer| signer.to_s.casecmp?(member_id) }
       end
 
       def multisig_utxos?(utxos)

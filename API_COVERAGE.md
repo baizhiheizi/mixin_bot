@@ -68,7 +68,7 @@ Status values: `done` | `alias` | `n/a` (CLI-only / config / platform-specific)
 | BuildRawTransaction | `API#build_safe_transaction` | local | done |
 | RequestGhostRecipientsWithTraceId | `API#request_ghost_recipients_with_trace_id` | POST `/safe/keys` | done |
 | RequestSafeGhostKeys | `API#create_safe_keys` | POST `/safe/keys` | done |
-| CreateMultisigRawTx | `API#create_multisig_raw_tx` | local + keys | done |
+| CreateMultisigRawTx | `API#create_multisig_raw_tx` | local + keys; `threshold` sizes receiver output (validated against receivers), change uses inputs' threshold | done |
 | CreateObjectStorageTransaction | `API#create_object_storage_transaction` | pipeline | done |
 | EstimateStorageCost | `API#estimate_storage_cost` | local | done |
 | StorageRecipient | `API#storage_recipient` | local | done |

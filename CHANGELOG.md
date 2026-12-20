@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Safe multisig transfer pipeline (#300).** `API#create_safe_multisig_transfer` builds, verifies, signs, and submits Safe multisig transfers, and `API#create_safe_transfer` auto-routes multi-member UTXOs to it. `Models::SafeMultisigRequest` gains `#signed?`, `#revoked?`, and `#assert_signed!`, plus typed multisig verification errors.
+
+### Changed
+
+- **BREAKING: `API#create_multisig_raw_tx` and `API#create_safe_transfer` behavior changes.** `create_multisig_raw_tx` applies `threshold` to the receiver output (validated against `receivers.length`) and derives the change threshold from the input UTXOs; `create_safe_transfer` returns a `SafeMultisigRequest` when spending multi-member UTXOs instead of a submit envelope. Tracked multisig transfers wait in `reconciling` until the trace snapshot confirms.
+
 ## [4.0.0] - 2026-12-15
 
 ### Added

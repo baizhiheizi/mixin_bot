@@ -55,7 +55,8 @@ module MixinBot
       # @option kwargs [String] :spend_key spend private key (defaults to config.spend_key)
       # @option kwargs [Array<Hash>] :utxos specific UTXOs to use (optional, will auto-select if not provided)
       #
-      # @return [Hash] the transfer result including transaction hash and status
+      # @return [Hash, MixinBot::Models::SafeMultisigRequest] the submit envelope,
+      #   or the multisig request when the inputs are multi-member Safe UTXOs
       #
       # @raise [ArgumentError] if required parameters are missing or invalid
       # @raise [InsufficientBalanceError] if balance is insufficient

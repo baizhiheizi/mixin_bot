@@ -11,6 +11,8 @@ module MixinBot
     # Outcome mapping:
     # - success → broadcast (transaction hash stored), then confirmed when the
     #   submission response carries the hash (it normally does);
+    # - Safe multisig request → reconciling; {Reconcile} confirms from the
+    #   trace snapshot once co-signers finish and the network includes it;
     # - definitive API rejection (insufficient funds, invalid request, ...) →
     #   failed — never retried;
     # - indeterminate network outcome (timeout/connection loss around the
@@ -43,6 +45,7 @@ module MixinBot
           memo: transfer.memo.to_s,
           trace_id: transfer.trace_id
         )
+        return record_multisig_request(response) if response.is_a?(MixinBot::Models::SafeMultisigRequest)
 
         data = response['data']
         data = data.first if data.is_a?(Array)
@@ -57,6 +60,15 @@ module MixinBot
       rescue Faraday::Error, SocketError, Errno::ETIMEDOUT, Timeout::Error => e
         Transfers.logger.call(:indeterminate, "#{e.class}: #{e.message} (trace #{transfer.trace_id})")
         transfer.transition_to!('reconciling', error: "#{e.class}: #{e.message}")
+        self
+      end
+
+      private
+
+      def record_multisig_request(request)
+        status = request.signed? ? 'is awaiting network confirmation' : 'is awaiting co-signers'
+        transfer.transition_to!('reconciling',
+                                error: "multisig request #{request['request_id']} #{status}")
         self
       end
     end
