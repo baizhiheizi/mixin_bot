@@ -21,8 +21,9 @@ module MixinBot
 
       ##
       # @return [Symbol] :confirmed (found in the network), :resent (nothing
-      #   existed; re-sent successfully) or :failed (the re-send was
-      #   definitively rejected)
+      #   existed; re-sent successfully), :reconciling (still waiting for
+      #   co-signers/snapshot, or a transient failure during the re-send) or
+      #   :failed (the re-send was definitively rejected)
       #
       def call
         snapshot = fetch_snapshot_by_trace
@@ -33,7 +34,11 @@ module MixinBot
           :confirmed
         else
           Performer.new(transfer, api:).perform
-          transfer.state == 'failed' ? :failed : :resent
+          case transfer.state
+          when 'failed' then :failed
+          when 'reconciling' then :reconciling
+          else :resent
+          end
         end
       end
 

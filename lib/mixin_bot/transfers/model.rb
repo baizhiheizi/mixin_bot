@@ -48,11 +48,30 @@ module MixinBot
         validates :state, inclusion: { in: STATES }
       end
 
+      # Errors one record can raise during reconciliation without preventing
+      # the rest of the batch from being processed.
+      RECONCILE_ISOLATED_ERRORS = [
+        MixinBot::APIError,
+        MixinBot::MultisigRequestRevokedError,
+        MixinBot::MultisigRequestMismatchError,
+        MixinBot::MultisigSigningIncompleteError,
+        Faraday::Error,
+        SocketError,
+        Errno::ETIMEDOUT,
+        Timeout::Error
+      ].freeze
+
       class_methods do
         # Recurring-job entry point: resolve every transfer whose send attempt
-        # ended indeterminately (timeout after submission).
+        # ended indeterminately (timeout after submission) or is waiting for
+        # co-signers. One failing record is logged and does not abort the rest.
         def reconcile_pending!
-          reconciling.find_each(&:reconcile!)
+          reconciling.find_each do |transfer|
+            transfer.reconcile!
+          rescue *RECONCILE_ISOLATED_ERRORS => e
+            MixinBot::Transfers.logger.call(:reconcile_error,
+                                            "#{e.class}: #{e.message} (trace #{transfer.trace_id})")
+          end
         end
       end
 

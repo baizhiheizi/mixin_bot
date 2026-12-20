@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **BREAKING: `API#create_multisig_raw_tx` and `API#create_safe_transfer` behavior changes.** `create_multisig_raw_tx` applies `threshold` to the receiver output (validated against `receivers.length`) and derives the change threshold from the input UTXOs; `create_safe_transfer` returns a `SafeMultisigRequest` when spending multi-member UTXOs instead of a submit envelope. Tracked multisig transfers wait in `reconciling` until the trace snapshot confirms.
 
+- **Safe multisig reconciliation resilience.** A revoked multisig request marks the tracked transfer `failed`; retryable API failures and UTXO-drift payload mismatches during reconciliation keep a live request in `reconciling`; and `reconcile_pending!` isolates per-transfer failures so one record cannot abort the batch.
+
 ## [4.0.0] - 2026-12-15
 
 ### Added

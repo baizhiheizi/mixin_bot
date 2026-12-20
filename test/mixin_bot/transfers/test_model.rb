@@ -112,6 +112,26 @@ module MixinBot
       assert_equal [@host], reconciled
     end
 
+    def test_reconcile_pending_continues_after_a_record_raises
+      first = FakeTransfer.new(trace_id: 'trace-1', state: 'reconciling')
+      second = FakeTransfer.new(trace_id: 'trace-2', state: 'reconciling')
+      reconciled = []
+      FakeTransfer.reconciling_records = [first, second]
+      FakeTransfer.reconcile_hook = lambda do |record|
+        raise MixinBot::MultisigRequestMismatchError, 'payload mismatch' if record.equal?(first)
+
+        reconciled << record
+      end
+      original_logger = MixinBot::Transfers.logger
+      MixinBot::Transfers.logger = ->(_level, _detail) {}
+
+      FakeTransfer.reconcile_pending!
+
+      assert_equal [second], reconciled
+    ensure
+      MixinBot::Transfers.logger = original_logger
+    end
+
     private
 
     def registry_credentials(app_id, seed_suffix)
