@@ -96,8 +96,8 @@ Creating a record enqueues the Safe pipeline. The sender needs `spend_key`, and 
 | `pending` | Created; the pipeline has not been submitted. |
 | `broadcast` | Submitted; the transaction hash is stored when the network returned it. |
 | `confirmed` | Terminal. Reached when the submission response carries a transaction hash, or when reconciliation finds the trace's snapshot. |
-| `failed` | Terminal. The API rejected the transfer; it is not retried. |
-| `reconciling` | A network error made the outcome unknown. `ReconcileJob` (every 5 minutes) confirms from the trace snapshot or sends again with the same trace id. |
+| `failed` | Terminal. The API rejected the transfer or a multisig request was revoked; it is not retried. |
+| `reconciling` | A network error made the outcome unknown, or a Safe multisig request is awaiting co-signers/confirmation. `ReconcileJob` (every 5 minutes) confirms from the trace snapshot or sends again with the same trace id; transient API failures and UTXO-drift payload mismatches keep it reconciling, while a revoked request marks it failed. |
 
 Use `transfer.perform!`, `transfer.reconcile!` and `MixinTransfer.reconcile_pending!` to drive records manually. `perform!` is a no-op for confirmed transfers and raises for failed ones. If `config/recurring.yml` already exists, add the reconcile entry from `rails generate mixin_bot:transfers --help` yourself.
 

@@ -300,6 +300,26 @@ module MixinBot
   class InvalidTransactionFormatError < Error; end
 
   ##
+  # Raised when a Safe transaction or multisig request carries a raw
+  # transaction whose Blake3 payload hash does not match the locally built
+  # transaction, or when the request payload is missing or malformed. This is
+  # the defense against a deterministic request id being pre-created by
+  # someone else: never sign or accept a payload the caller did not build.
+  #
+  class MultisigRequestMismatchError < Error; end
+
+  ##
+  # Raised when a Safe multisig request has been revoked and must not be signed.
+  #
+  class MultisigRequestRevokedError < Error; end
+
+  ##
+  # Raised when a Safe multisig request did not reach +senders_threshold+ after
+  # signing and the caller required a completed threshold.
+  #
+  class MultisigSigningIncompleteError < Error; end
+
+  ##
   # Raised when configuration is not valid or incomplete.
   #
   class ConfigurationNotValidError < Error; end

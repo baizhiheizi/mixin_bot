@@ -4,9 +4,6 @@ require 'test_helper'
 
 module MixinBot
   class TestTransaction < Minitest::Test
-    def setup
-    end
-
     def test_build_object_transaction
       extra = 'May the HOPE be with you!'
       tx = MixinBot.api.build_object_transaction extra

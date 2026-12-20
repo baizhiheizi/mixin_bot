@@ -61,20 +61,22 @@ Status values: `done` | `alias` | `n/a` (CLI-only / config / platform-specific)
 | FetchPendingSafeDeposits | `API#pending_safe_deposits` | GET `/safe/deposits` | done |
 | CreateDepositEntry | `API#safe_deposit_entries` | POST `/safe/deposit/entries` | done |
 | **Transactions (Safe)** |
-| SendTransaction* | `API#create_safe_transfer` | pipeline | done |
+| SendTransaction* | `API#create_safe_transfer` | pipeline; auto-routes multisig UTXOs | done |
 | GetTransactionById* | `API#safe_transaction` | GET `/safe/transactions/:id` | done |
 | VerifyRawTransaction | `API#verify_raw_transaction` | POST `/safe/transaction/requests` | done |
 | SendRawTransaction | `API#send_safe_transaction` | POST `/safe/transactions` | done |
 | BuildRawTransaction | `API#build_safe_transaction` | local | done |
 | RequestGhostRecipientsWithTraceId | `API#request_ghost_recipients_with_trace_id` | POST `/safe/keys` | done |
 | RequestSafeGhostKeys | `API#create_safe_keys` | POST `/safe/keys` | done |
-| CreateMultisigRawTx | `API#create_multisig_raw_tx` | local + keys | done |
+| CreateMultisigRawTx | `API#create_multisig_raw_tx` | local + keys; `threshold` sizes receiver output (validated against receivers), change uses inputs' threshold | done |
 | CreateObjectStorageTransaction | `API#create_object_storage_transaction` | pipeline | done |
 | EstimateStorageCost | `API#estimate_storage_cost` | local | done |
 | StorageRecipient | `API#storage_recipient` | local | done |
 | SendKernelTransactionFromAccount | `API#send_kernel_transaction_from_account` | documented N/I | done |
 | **Multisig** |
 | CreateSafeMultisigRequest | `API#create_safe_multisig_request` | POST `/safe/multisigs` | done |
+| CreateSafeMultisigTransfer | `API#create_safe_multisig_transfer` | pipeline: POST `/safe/multisigs`, sign, POST `/safe/multisigs/:id/sign` | done |
+| SafeMultisigRequest status | `Models::SafeMultisigRequest#signed?` / `#revoked?` / `#assert_signed!` | local | done |
 | FetchSafeMultisigRequest | `API#safe_multisig_request` | GET `/safe/multisigs/:id` | done |
 | ReadMultisigs* | `API#read_multisigs` / `#legacy_outputs` | GET `/multisigs/outputs` | done |
 | CreateMultisig / Sign / Unlock / Cancel | `API#create_*_multisig_*` | legacy paths | done |

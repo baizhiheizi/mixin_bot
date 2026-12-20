@@ -38,6 +38,24 @@ module MixinApiStubs
     nil
   end
 
+  def raw_transaction_hash(raw)
+    hex = raw.to_s
+    return nil if hex.empty?
+
+    MixinBot::Transaction.new(hex:).decode.hash
+  rescue StandardError
+    nil
+  end
+
+  def raw_input_count(raw)
+    decoded = MixinBot.utils.decode_raw_transaction(raw)
+    inputs = decoded[:inputs] || decoded['inputs']
+    size = inputs.is_a?(Array) ? inputs.size : 1
+    size.positive? ? size : 1
+  rescue StandardError
+    1
+  end
+
   def route(request)
     method = request.method.downcase.to_sym
     uri = URI(request.uri)
@@ -438,19 +456,52 @@ module MixinApiStubs
       list = parsed_array || []
       rid = (list.first || {})['request_id']
       raw = (list.first || {})['raw'].to_s
-      input_count = begin
-        decoded = MixinBot.utils.decode_raw_transaction(raw)
-        ins = decoded[:inputs] || decoded['inputs']
-        ins.is_a?(Array) ? ins.size : 1
-      rescue StandardError
-        1
-      end
-      input_count = 1 if input_count < 1
       return { 'data' => [{
         'request_id' => rid,
+        'transaction_hash' => raw_transaction_hash(raw),
+        'raw_transaction' => raw,
         'state' => 'pending',
-        'views' => Array.new(input_count) { '55' * 32 }
+        'views' => Array.new(raw_input_count(raw)) { '55' * 32 }
       }], 'error' => nil }
+    end
+    if method == :post && path == '/safe/multisigs'
+      list = parsed_array || []
+      return { 'data' => list.map do |item|
+        raw = item['raw'].to_s
+        {
+          'type' => 'transaction_request',
+          'request_id' => item['request_id'],
+          'transaction_hash' => raw_transaction_hash(raw),
+          'raw_transaction' => raw,
+          'signers' => [],
+          'senders_threshold' => 1,
+          'revoked_by' => '',
+          'views' => Array.new(raw_input_count(raw)) { '55' * 32 }
+        }
+      end, 'error' => nil }
+    end
+    if method == :post && path =~ %r{\A/safe/multisigs/([^/]+)/sign\z}
+      rid = Regexp.last_match(1)
+      raw = parsed_body['raw'].to_s
+      return { 'data' => {
+        'type' => 'transaction_request',
+        'request_id' => rid,
+        'transaction_hash' => raw_transaction_hash(raw),
+        'raw_transaction' => raw,
+        'signers' => [MixinBot.config.app_id],
+        'senders_threshold' => 1,
+        'revoked_by' => ''
+      }, 'error' => nil }
+    end
+    if method == :get && path =~ %r{\A/safe/multisigs/([^/]+)\z}
+      rid = Regexp.last_match(1)
+      return { 'data' => {
+        'type' => 'transaction_request',
+        'request_id' => rid,
+        'signers' => [MixinBot.config.app_id],
+        'senders_threshold' => 1,
+        'revoked_by' => ''
+      }, 'error' => nil }
     end
     if method == :post && path == '/safe/transactions'
       rid = (parsed_array&.first || {})['request_id']
