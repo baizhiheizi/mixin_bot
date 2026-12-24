@@ -4,9 +4,6 @@ require 'test_helper'
 
 module MixinBot
   class TestMe < Minitest::Test
-    def setup
-    end
-
     def test_me
       r = MixinBot.api.me
       assert r['data']['user_id'] == MixinBot.config.app_id
