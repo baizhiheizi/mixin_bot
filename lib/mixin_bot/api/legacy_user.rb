@@ -17,7 +17,7 @@ module MixinBot
           token,
           'rsa_padding_mode' => 'oaep',
           'rsa_oaep_md' => 'sha256',
-          'rsa_mgf1_md' => 'sha1',
+          'rsa_mgf1_md' => 'sha256',
           'oaep-label' => kl[:session_id]
         )
 
@@ -31,6 +31,7 @@ module MixinBot
         cipher.encrypt
         iv = cipher.random_iv
         cipher.key = key_bytes
+        cipher.padding = 0
         ciphertext = iv + cipher.update(pin_byte) + cipher.final
 
         pub_bytes = priv.public_key.to_der

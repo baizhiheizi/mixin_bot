@@ -27,7 +27,7 @@ module MixinBot
           @plaintext,
           'rsa_padding_mode' => 'oaep',
           'rsa_oaep_md' => 'sha256',
-          'rsa_mgf1_md' => 'sha1',
+          'rsa_mgf1_md' => 'sha256',
           'oaep-label' => @session_id
         )
       )
@@ -95,17 +95,20 @@ module MixinBot
 
       raw = Base64.urlsafe_decode64(captured_payload['pin'])
 
-      # IV (16 bytes) + AES-256-CBC ciphertext. Plaintext is 6-byte PIN + 8-byte
-      # timestamp + 8-byte zero + PKCS#7 padding to a 16-byte boundary (32 bytes),
-      # then OpenSSL CBC adds another padding block => 48-byte ciphertext + IV.
-      assert raw.length.between?(48, 64),
-             "expected pin ciphertext to be 48..64 bytes, got #{raw.length}"
+      # IV (16 bytes) + AES-256-CBC ciphertext (32 bytes): plaintext is 6-byte
+      # PIN + 8-byte timestamp + 8-byte zero + 10-byte manual PKCS#7 padding,
+      # encrypted with cipher.padding = 0 to avoid double padding.
+      assert_equal 48, raw.length,
+                   "expected pin ciphertext to be 48 bytes, got #{raw.length}"
 
       cipher = OpenSSL::Cipher.new('AES-256-CBC')
       cipher.decrypt
+      cipher.padding = 0
       cipher.key = @plaintext
       cipher.iv = raw[0, 16]
       plaintext = cipher.update(raw[16..]) + cipher.final
+
+      assert_equal 32, plaintext.bytesize
 
       # First 6 bytes are the PIN; next 8 bytes are the timestamp (Q<).
       assert_equal @pin.b, plaintext[0, 6]
@@ -115,9 +118,9 @@ module MixinBot
       # Next 8 bytes are a zero counter.
       assert_equal [0].pack('Q<'), plaintext[14, 8]
 
-      # Last N bytes are PKCS#7 padding (1..16).
+      # Last 10 bytes are manual PKCS#7 padding.
       pad = plaintext[-1].ord
-      assert pad.between?(1, 16)
+      assert_equal 10, pad
       assert_equal pad.chr * pad, plaintext[-pad..]
     end
 

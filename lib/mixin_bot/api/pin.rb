@@ -90,7 +90,7 @@ module MixinBot
             'SHA256',
             config.server_public_key,
             OpenSSL::PKey::RSA.new(config.session_private_key),
-            session_id
+            config.session_id
           )
         end
       end

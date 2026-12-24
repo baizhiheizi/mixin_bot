@@ -15,6 +15,28 @@ module MixinBot
       assert_equal binary, MixinBot.utils.decode_key(key)
     end
 
+    def test_decode_key_standard_base64
+      binary = ("\xFB\xFF\xFE".b * 10) + "\x01\x02".b
+      key = Base64.strict_encode64(binary)
+      assert_includes key, '+'
+      assert_includes key, '/'
+      assert_equal binary, MixinBot.utils.decode_key(key)
+    end
+
+    def test_decode_key_standard_base64_with_whitespace
+      binary = "\xFB\xFF\xFE".b * 5
+      key = Base64.strict_encode64(binary).insert(8, "\n")
+      assert_includes key, '+'
+      assert_includes key, '/'
+      assert_equal binary, MixinBot.utils.decode_key(key)
+    end
+
+    def test_decode_key_rejects_malformed_base64
+      assert_raises(::ArgumentError) { MixinBot.utils.decode_key('a') }
+      assert_raises(::ArgumentError) { MixinBot.utils.decode_key('YWJj====') }
+      assert_raises(::ArgumentError) { MixinBot.utils.decode_key('++//!!==') }
+    end
+
     def test_decode_key_passes_through_six_digit_pin
       assert_equal '123456', MixinBot.utils.decode_key('123456')
     end

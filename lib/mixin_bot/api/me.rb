@@ -45,25 +45,28 @@ module MixinBot
       # Allows updating:
       # - full_name: the bot's display name
       # - avatar_base64: Base64-encoded avatar image (PNG, JPEG, or GIF, size > 1024 bytes)
+      # - biography: the bot's biography text
       #
       # @param kwargs [Hash] update options
       # @option kwargs [String] :full_name the new name for the bot
-      # @option kwargs [String] :avatar_base64 Base64-encoded image data
+      # @option kwargs [String] :avatar_base64 urlsafe Base64-encoded image data (no padding)
+      # @option kwargs [String] :biography the new biography for the bot
       # @option kwargs [String] :access_token optional access token
       # @return [Hash] the updated profile
       #
       # @example
       #   api.update_me(full_name: 'My Awesome Bot')
-      #   api.update_me(avatar_base64: Base64.strict_encode64(File.read('avatar.png')))
+      #   api.update_me(avatar_base64: Base64.urlsafe_encode64(File.read('avatar.png'), padding: false))
+      #   api.update_me(biography: 'Hello Mixin')
       #
       def update_me(**kwargs)
         path = '/me'
         payload = {
           full_name: kwargs[:full_name],
           avatar_base64: kwargs[:avatar_base64],
-          access_token: kwargs[:access_token]
-        }
-        client.post path, **payload
+          biography: kwargs[:biography]
+        }.compact
+        client.post path, **payload, access_token: kwargs[:access_token]
       end
 
       ##
