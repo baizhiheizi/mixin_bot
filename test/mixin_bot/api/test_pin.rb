@@ -19,5 +19,20 @@ module MixinBot
 
       assert_equal PIN_CODE, decrypted_pin.byteslice(0, PIN_CODE.bytesize)
     end
+
+    def test_generate_shared_key_with_server_rsa
+      rsa = OpenSSL::PKey::RSA.new(2048)
+      session_id = SecureRandom.uuid
+      expected_key = SecureRandom.random_bytes(32)
+      encrypted_token = JOSE::JWA::PKCS1.rsaes_oaep_encrypt('SHA256', expected_key, rsa.public_key, session_id)
+      api = MixinBot::API.new(
+        app_id: TEST_UID,
+        session_id:,
+        session_private_key: rsa.to_pem,
+        server_public_key: Base64.strict_encode64(encrypted_token)
+      )
+
+      assert_equal expected_key, api.generate_shared_key_with_server
+    end
   end
 end

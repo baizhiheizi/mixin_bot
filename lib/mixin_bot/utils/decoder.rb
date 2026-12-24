@@ -30,7 +30,11 @@ module MixinBot
         elsif (key.size % 32).zero?
           key
         else
-          Base64.urlsafe_decode64 compact
+          begin
+            Base64.urlsafe_decode64(compact)
+          rescue ::ArgumentError
+            Base64.strict_decode64(compact)
+          end
         end
       end
 

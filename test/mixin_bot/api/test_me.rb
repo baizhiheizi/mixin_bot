@@ -18,6 +18,40 @@ module MixinBot
       assert r['data']['full_name'] == 'MixinBot'
     end
 
+    def test_update_me_forwards_biography_and_omits_nil_keys
+      captured = nil
+      WebMock.stub_request(:post, 'https://api.mixin.one/me').to_return do |request|
+        captured = request
+        {
+          status: 200,
+          headers: { 'Content-Type' => 'application/json' },
+          body: JSON.generate('data' => { 'user_id' => MixinBot.config.app_id, 'biography' => 'Hello Mixin' }, 'error' => nil)
+        }
+      end
+
+      r = MixinBot.api.update_me(biography: 'Hello Mixin', access_token: 'tok')
+
+      assert_equal 'Hello Mixin', r['data']['biography']
+      assert_equal({ 'biography' => 'Hello Mixin' }, JSON.parse(captured.body))
+      assert_equal 'Bearer tok', captured.headers['Authorization']
+    end
+
+    def test_update_me_omits_nil_biography_and_avatar
+      captured = nil
+      WebMock.stub_request(:post, 'https://api.mixin.one/me').to_return do |request|
+        captured = request
+        {
+          status: 200,
+          headers: { 'Content-Type' => 'application/json' },
+          body: JSON.generate('data' => { 'user_id' => MixinBot.config.app_id, 'full_name' => 'MixinBot' }, 'error' => nil)
+        }
+      end
+
+      MixinBot.api.update_me(full_name: 'MixinBot', avatar_base64: nil, biography: nil)
+
+      assert_equal({ 'full_name' => 'MixinBot' }, JSON.parse(captured.body))
+    end
+
     def test_friends
       r = MixinBot.api.friends
       assert r['data'].is_a?(Array)
