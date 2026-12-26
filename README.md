@@ -80,7 +80,7 @@ The [CLI guide](https://github.com/an-lee/mixin_bot/blob/main/docs/agent/cli.md)
 | To | Read |
 | --- | --- |
 | Inspect outputs, build a payment link, send a transfer, use OAuth or handle errors | [SDK cookbook](https://github.com/an-lee/mixin_bot/blob/main/docs/agent/cookbook.md) |
-| Send messages or receive them over Blaze (EventMachine, Async, Puma) | [Messaging and Blaze](https://github.com/an-lee/mixin_bot/blob/main/docs/agent/messaging.md) |
+| Send messages or receive them over Blaze (Async, Puma) | [Messaging and Blaze](https://github.com/an-lee/mixin_bot/blob/main/docs/agent/messaging.md) |
 | Add Mixin login, message handlers, transfer tracking or notifications to a Rails app | [Rails integration](https://github.com/an-lee/mixin_bot/blob/main/docs/agent/rails.md) |
 | Find the Ruby method for a Go or Node SDK feature | [API coverage map](https://github.com/an-lee/mixin_bot/blob/main/API_COVERAGE.md) |
 | Browse every class and method | [RubyDoc.info](https://www.rubydoc.info/gems/mixin_bot), or `bundle exec rake doc` for a local build |

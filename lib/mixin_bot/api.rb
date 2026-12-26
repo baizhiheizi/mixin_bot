@@ -8,7 +8,6 @@ require_relative 'api/asset'
 require_relative 'api/attachment'
 require_relative 'api/auth'
 require_relative 'api/blaze'
-require_relative 'api/blaze_async'
 require_relative 'api/chain'
 require_relative 'api/code'
 require_relative 'api/circle'
@@ -108,7 +107,7 @@ module MixinBot
   # - send_safe_transaction - Submit signed transactions
   #
   # === Messaging
-  # - start_blaze_connect - Connect to Blaze WebSocket
+  # - blaze - Connect to Blaze WebSocket
   # - send_message - Send text/data messages
   # - post_encrypted_messages - Send encrypted messages
   #
@@ -344,7 +343,6 @@ module MixinBot
     include MixinBot::API::Attachment
     include MixinBot::API::Auth
     include MixinBot::API::Blaze
-    include MixinBot::API::BlazeAsync
     include MixinBot::API::Chain
     include MixinBot::API::Code
     include MixinBot::API::Circle

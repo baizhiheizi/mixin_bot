@@ -142,13 +142,6 @@ module MixinBot
       opts
     end
 
-    def faye_options
-      opts = { origin: origin }
-      auth = basic_auth_header
-      opts[:headers] = { 'Proxy-Authorization' => auth } if auth
-      opts
-    end
-
     def connect_headers(authority)
       headers = { 'Host' => authority }
       auth = basic_auth_header

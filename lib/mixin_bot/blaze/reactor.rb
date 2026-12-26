@@ -7,9 +7,9 @@ require 'protocol/websocket'
 module MixinBot
   module Blaze
     # Fiber-based Blaze receive loop — the hosted sibling of
-    # examples/blaze_async.rb.
+    # examples/blaze.rb.
     #
-    # Drives API#blaze_async inside its own Async reactor (created by #run,
+    # Drives API#blaze inside its own Async reactor (created by #run,
     # so it can be called from any plain thread — e.g. a Puma plugin's
     # background thread or a forked child). The loop: connect, request
     # pending messages, read frames serially, dispatch each decoded envelope
@@ -48,7 +48,7 @@ module MixinBot
       #   runs) or +:after_handler+ (ack only after the handler succeeds;
       #   failed messages are redelivered on reconnect)
       # @param connection_factory [#call, nil] returns a connected
-      #   +Async::WebSocket+ connection; defaults to +api.blaze_async+
+      #   +Async::WebSocket+ connection; defaults to +api.blaze+
       #   with a +connect_timeout+ connect phase
       # @param keepalive_interval [Numeric] seconds between client pings
       # @param connect_timeout [Numeric] seconds allowed for the connect phase
@@ -73,7 +73,7 @@ module MixinBot
         # (a quiet-but-healthy connection would be killed), not just the
         # connect phase. Liveness is the keepalive ping + the connect-phase
         # timeout applied in #connect!.
-        @connection_factory = connection_factory || -> { api.blaze_async }
+        @connection_factory = connection_factory || -> { api.blaze }
         @keepalive_interval = keepalive_interval
         @connect_timeout = connect_timeout
         @sleeper = sleeper || ->(seconds) { sleep seconds }
@@ -183,7 +183,11 @@ module MixinBot
         Async do
           loop do
             sleep @keepalive_interval
-            @connection&.send_ping
+            conn = @connection
+            next unless conn
+
+            conn.send_ping
+            conn.flush if conn.respond_to?(:flush)
           end
         rescue Protocol::WebSocket::ProtocolError, IOError
           # the connection is gone; the read loop is already winding down
@@ -227,6 +231,7 @@ module MixinBot
 
       def send_frame(bytes)
         @connection.write Protocol::WebSocket::BinaryMessage.new(bytes.pack('C*'))
+        @connection.flush if @connection.respond_to?(:flush)
       end
 
       def sleep_backoff(seconds)

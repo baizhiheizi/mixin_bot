@@ -86,28 +86,25 @@ module MixinBot
       end
 
       def authorization_data(app_id, scope = ['PROFILE:READ'], code_verifier = nil)
-        @_code_params = oauth_code_params(app_id:, scope: Array(scope).join, code_verifier:)
-        EM.run do
-          start_blaze_connect do
-            def on_open(websocket, _event) # rubocop:disable Lint/NestedMethodDefinition
-              websocket.send write_ws_message(action: 'REFRESH_OAUTH_CODE', params: @_code_params)
-            end
+        code_params = oauth_code_params(app_id:, scope: Array(scope).join, code_verifier:)
+        raw = nil
 
-            def on_message(websocket, event) # rubocop:disable Lint/NestedMethodDefinition
-              raw = JSON.parse ws_message(event.data)
-              @_data = raw
-              websocket.close
-            end
+        Sync do
+          connection = blaze
+          begin
+            write_blaze_frame(connection, write_ws_message(action: 'REFRESH_OAUTH_CODE', params: code_params))
+            message = connection.read
+            raise MixinBot::HttpError, 'Blaze closed before returning authorization data' if message.nil?
 
-            def on_close(_websocket, _event) # rubocop:disable Lint/NestedMethodDefinition
-              EM.stop_event_loop
-            end
+            raw = JSON.parse ws_message(message.to_str)
+          ensure
+            connection&.close
           end
         end
 
-        raise MixinBot::RequestError, @_data if @_data['error'].present?
+        raise MixinBot::RequestError, raw if raw['error'].present?
 
-        @_data['data']
+        raw['data']
       end
     end
   end

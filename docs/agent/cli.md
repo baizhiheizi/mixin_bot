@@ -34,7 +34,7 @@ mixinbot utils list --limit 10 -o json
 | `utils call METHOD`, `unique`, `generatetrace`, `decodetx`, `nftmemo`, `rsa`, `ed25519` | Local utilities. No network access. |
 | `legacy-transfer USER_ID`, `safetransfer USER_ID` | Deprecated. Use `transfer`. |
 
-Methods that need a live connection or a file (`start_blaze_connect`, `blaze`, `blaze_async`, `upload_attachment`) are not callable through `call`. Use the Ruby API for them.
+Methods that need a live connection or a file (`blaze`, `blaze_async`, `upload_attachment`) are not callable through `call`. Use the Ruby API for them.
 
 ## Credentials
 

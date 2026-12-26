@@ -26,7 +26,6 @@ module MixinBot
       assert_equal 'http://127.0.0.1:7890', proxy.to_s
       assert_nil proxy.basic_auth_header
       assert_equal({ uri: proxy.uri }, proxy.faraday_options)
-      assert_equal({ origin: 'http://127.0.0.1:7890' }, proxy.faye_options)
       assert_equal({ 'Host' => 'api.mixin.one:443' }, proxy.connect_headers('api.mixin.one:443'))
       assert_predicate proxy, :frozen?
     end
@@ -46,10 +45,6 @@ module MixinBot
       expected_auth = "Basic #{Base64.strict_encode64('alice@example:p:ss!')}"
       assert_equal expected_auth, proxy.basic_auth_header
       assert_equal({ uri: proxy.uri, user: 'alice@example', password: 'p:ss!' }, proxy.faraday_options)
-      assert_equal(
-        { origin: 'https://proxy.example.com:443', headers: { 'Proxy-Authorization' => expected_auth } },
-        proxy.faye_options
-      )
       assert_equal(
         { 'Host' => 'blaze.mixin.one:443', 'Proxy-Authorization' => expected_auth },
         proxy.connect_headers('blaze.mixin.one:443')

@@ -6,13 +6,14 @@ require 'stringio'
 module MixinBot
   module Blaze
     class FakeConnection
-      attr_reader :frames, :pings, :closed
+      attr_reader :frames, :pings, :flushes, :closed
 
       def initialize(messages: [], error: nil)
         @messages = messages.dup
         @error = error
         @frames = []
         @pings = 0
+        @flushes = 0
         @closed = false
       end
 
@@ -44,6 +45,10 @@ module MixinBot
 
       def send_ping
         @pings += 1
+      end
+
+      def flush
+        @flushes += 1
       end
 
       def close
@@ -320,6 +325,66 @@ module MixinBot
         end
 
         assert(@logs.any? { |level, _detail| level == :decode_error })
+      end
+
+      def test_flushes_outbound_frames_and_keepalive_pings
+        flushes = 0
+        pings = 0
+        quiet = Class.new(FakeConnection) do
+          define_method(:send_ping) { pings += 1 }
+          define_method(:flush) { flushes += 1 }
+          define_method(:read) do
+            sleep 0.05 until @closed
+            nil
+          end
+        end.new
+
+        reactor = Reactor.new(
+          handler: ->(_raw) { flunk 'no frames expected' },
+          connection_factory: -> { quiet },
+          connect_timeout: 10,
+          keepalive_interval: 0.05,
+          sleeper: ->(_seconds) { sleep 0.001 },
+          logger: ->(level, detail) { @logs << [level, detail] }
+        )
+
+        run_and_stop reactor do
+          wait_for_ping = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
+          sleep 0.02 while pings.zero? && Process.clock_gettime(Process::CLOCK_MONOTONIC) < wait_for_ping
+          sleep 0.02
+          assert_operator pings, :>=, 1
+          # At least 1 flush for LIST_PENDING_MESSAGES + 1 flush per ping sent.
+          assert_operator flushes, :>=, 1 + pings
+        end
+      end
+
+      def test_defaults_to_api_blaze_without_connection_factory
+        envelope = { 'action' => 'CREATE_MESSAGE', 'data' => { 'message_id' => 'mid-default' } }
+        connection = FakeConnection.new(messages: [FakeConnection.gzip(envelope)])
+        api = MixinBot::API.new
+        handled = Queue.new
+        blaze_calls = 0
+
+        reactor = Reactor.new(
+          api: api,
+          handler: ->(raw) { handled << raw },
+          keepalive_interval: 3600,
+          sleeper: ->(_seconds) { sleep 0.001 },
+          logger: ->(level, detail) { @logs << [level, detail] }
+        )
+
+        with_singleton_methods(api, blaze: lambda {
+          blaze_calls += 1
+          connection
+        }) do
+          run_and_stop reactor do
+            raw = pop(handled)
+            assert_equal 'mid-default', raw.dig('data', 'message_id')
+          end
+        end
+
+        assert_operator blaze_calls, :>=, 1
+        assert_equal 2, connection.flushes
       end
 
       def test_requires_callable_handler

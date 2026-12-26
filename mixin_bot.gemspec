@@ -42,7 +42,6 @@ Gem::Specification.new do |s|
   s.add_dependency 'faraday', '~> 2'
   s.add_dependency 'faraday-multipart', '~> 1'
   s.add_dependency 'faraday-retry', '~> 2'
-  s.add_dependency 'faye-websocket', '~> 0.11'
   s.add_dependency 'jose', '~> 1.1'
   s.add_dependency 'rbnacl', '~> 7.1'
   s.add_dependency 'sha3', '~> 2.2'

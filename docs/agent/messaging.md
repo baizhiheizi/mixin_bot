@@ -106,7 +106,6 @@ mixin_blaze_mode :fork # default; :async runs the reactor in a Puma thread inste
 
 ### Manual loops
 
-- `api.start_blaze_connect` returns a `Faye::WebSocket::Client` for EventMachine: [examples/blaze.rb](../../examples/blaze.rb).
-- `api.blaze_async` returns a connected `Async::WebSocket` connection for the `async` gem: [examples/blaze_async.rb](../../examples/blaze_async.rb).
+- `api.blaze` (also aliased as `api.blaze_async`) connects with `async-websocket` and returns a connected `Async::WebSocket::Connection` (or yields and closes it when given a block): [examples/blaze.rb](../../examples/blaze.rb).
 
-Both rely on the same frame helpers: `api.ws_message(bytes)` decompresses an inbound frame, `api.write_ws_message(params:, action:)` builds an outbound frame, and `api.list_pending_message` asks for undelivered messages on connect. Keepalive pings and acknowledgement are the caller's job there.
+Outbound helpers (`api.blaze_send_plain_text`, `api.blaze_send_app_card`, etc.) write gzip-compressed binary frames to that connection and flush. For custom frames, `api.ws_message(bytes)` decompresses an inbound frame, `api.write_ws_message(params:, action:)` builds an outbound frame, and `api.list_pending_message` asks for undelivered messages on connect. Keepalive pings (followed by `flush`) and acknowledgement are the caller's job there.
