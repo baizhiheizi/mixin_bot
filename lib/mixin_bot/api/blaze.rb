@@ -40,12 +40,13 @@ module MixinBot
       class HttpConnectEndpoint < ::IO::Endpoint::Generic
         MAX_HEADER_BYTES = 16_384
 
-        attr_reader :proxy, :authority
+        attr_reader :proxy, :authority, :ssl_context
 
-        def initialize(proxy, authority, **)
+        def initialize(proxy, authority, ssl_context: nil, **)
           super(**)
           @proxy = proxy
           @authority = authority
+          @ssl_context = ssl_context
         end
 
         def to_s
@@ -72,6 +73,7 @@ module MixinBot
         def open_tunnel
           proxy_opts = { alpn_protocols: Async::HTTP::Protocol::HTTP11.names }
           proxy_opts[:timeout] = timeout if timeout
+          proxy_opts[:ssl_context] = @ssl_context if @ssl_context && @proxy.https?
 
           socket = Async::HTTP::Endpoint.parse(@proxy.origin, **proxy_opts).connect
           begin
@@ -189,12 +191,14 @@ module MixinBot
       # +handler:+ is yield-through so the caller can supply an
       # +Async::WebSocket::Connection+ subclass (e.g. one that correlates
       # PONG frames). +endpoint_options:+ are forwarded to
-      # +Async::HTTP::Endpoint.parse+. Prefer not passing +timeout:+ there: it
+      # +Async::HTTP::Endpoint.parse+. +proxy_ssl_context:+ supplies a custom
+      # +OpenSSL::SSL::SSLContext+ for the TLS handshake with an +https://+
+      # CONNECT proxy. Prefer not passing +timeout:+ in +endpoint_options:+: it
       # becomes the socket's per-read timeout, so a quiet-but-healthy
       # connection dies when no frame arrives within that window. Bound the
       # connect phase at the call site instead (see
       # MixinBot::Blaze::Reactor#connect!).
-      def blaze(handler: Async::WebSocket::Connection, endpoint_options: {}, &)
+      def blaze(handler: Async::WebSocket::Connection, endpoint_options: {}, proxy_ssl_context: nil, &)
         access_token = access_token('GET', '/', '')
         authorization = format('Bearer %<access_token>s', access_token:)
         url = format('wss://%<host>s/', host: config.blaze_host)
@@ -213,6 +217,7 @@ module MixinBot
             tunnel = HttpConnectEndpoint.new(
               config.proxy_config,
               "#{target_host}:#{target_port}",
+              ssl_context: proxy_ssl_context,
               timeout: opts[:timeout]
             )
             Async::HTTP::Endpoint.parse(url, tunnel, **opts)

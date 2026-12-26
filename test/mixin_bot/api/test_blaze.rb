@@ -186,6 +186,68 @@ module MixinBot
       MixinBot.config.proxy = previous
     end
 
+    def test_forwards_proxy_ssl_context_to_http_connect_endpoint
+      previous = MixinBot.config.proxy
+      MixinBot.config.proxy = 'https://127.0.0.1:7890'
+      ctx = OpenSSL::SSL::SSLContext.new
+
+      captured = capture_connect { MixinBot.api.blaze(proxy_ssl_context: ctx) }
+      underlying = captured[:endpoint].endpoint.endpoint
+
+      assert_instance_of MixinBot::API::Blaze::HttpConnectEndpoint, underlying
+      assert_same ctx, underlying.ssl_context
+    ensure
+      MixinBot.config.proxy = previous
+    end
+
+    def test_http_connect_endpoint_uses_custom_ssl_context_for_https_proxy
+      server_ctx, cert = self_signed_localhost_tls
+      tcp_server = TCPServer.new('127.0.0.1', 0)
+      port = tcp_server.addr[1]
+      ssl_server = OpenSSL::SSL::SSLServer.new(tcp_server, server_ctx)
+      proxy = MixinBot::Proxy.parse("https://bob:pass@localhost:#{port}")
+
+      trusted_store = OpenSSL::X509::Store.new
+      trusted_store.add_cert(cert)
+      trusted_ctx = OpenSSL::SSL::SSLContext.new
+      trusted_ctx.verify_mode = OpenSSL::SSL::VERIFY_PEER
+      trusted_ctx.cert_store = trusted_store
+
+      untrusted_ctx = OpenSSL::SSL::SSLContext.new
+      untrusted_ctx.verify_mode = OpenSSL::SSL::VERIFY_PEER
+      untrusted_ctx.cert_store = OpenSSL::X509::Store.new
+
+      Sync do |task|
+        server_task = task.async do
+          client = ssl_server.accept
+          client.gets("\r\n\r\n")
+          client.write("HTTP/1.1 200 Connection Established\r\n\r\n")
+          client.close
+        end
+
+        endpoint = MixinBot::API::Blaze::HttpConnectEndpoint.new(proxy, 'blaze.mixin.one:443', ssl_context: trusted_ctx)
+        socket = endpoint.connect
+        socket.close unless socket.closed?
+        server_task.wait
+      end
+
+      Sync do |task|
+        server_task = task.async do
+          client = ssl_server.accept
+          client.close
+        rescue OpenSSL::SSL::SSLError, IOError, Errno::ECONNRESET
+          nil
+        end
+
+        endpoint = MixinBot::API::Blaze::HttpConnectEndpoint.new(proxy, 'blaze.mixin.one:443', ssl_context: untrusted_ctx)
+        assert_raises(OpenSSL::SSL::SSLError) { endpoint.connect }
+        server_task.wait
+      end
+    ensure
+      ssl_server&.close
+      tcp_server&.close unless tcp_server&.closed?
+    end
+
     def test_http_connect_endpoint_tunnels_over_http_proxy_with_auth
       server = TCPServer.new('127.0.0.1', 0)
       port = server.addr[1]
@@ -680,6 +742,10 @@ module MixinBot
     end
 
     def self_signed_localhost_context
+      self_signed_localhost_tls.first
+    end
+
+    def self_signed_localhost_tls
       key = OpenSSL::PKey::RSA.new(2048)
       cert = OpenSSL::X509::Certificate.new
       cert.version = 2
@@ -692,13 +758,14 @@ module MixinBot
       ef = OpenSSL::X509::ExtensionFactory.new
       ef.subject_certificate = cert
       ef.issuer_certificate = cert
+      cert.add_extension(ef.create_extension('basicConstraints', 'CA:TRUE', true))
       cert.add_extension(ef.create_extension('subjectAltName', 'DNS:localhost', false))
       cert.sign(key, OpenSSL::Digest.new('SHA256'))
 
       ctx = OpenSSL::SSL::SSLContext.new
       ctx.cert = cert
       ctx.key = key
-      ctx
+      [ctx, cert]
     end
 
     # Per-helper argument map for the invariant tests above.
