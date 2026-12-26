@@ -17,6 +17,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Safe multisig reconciliation resilience.** A revoked multisig request marks the tracked transfer `failed`; retryable API failures and UTXO-drift payload mismatches during reconciliation keep a live request in `reconciling`; and `reconcile_pending!` isolates per-transfer failures so one record cannot abort the batch.
 
+- **BREAKING: Blaze now uses `async-websocket` exclusively.** `API#blaze` now connects through `Async::WebSocket::Client` (forcing HTTP/1 ALPN and supporting `handler:`, `endpoint_options:`, `proxy_ssl_context:`, an optional block, and HTTP/HTTPS proxy tunneling via `MixinBot::API::Blaze::HttpConnectEndpoint`), with `API#blaze_async` kept as an alias. The `API#blaze_send_*` helpers wrap `write_ws_message` payloads in `Protocol::WebSocket::BinaryMessage`, call `#write`, and call `#flush` when supported instead of Faye's `#send`. `API#authorization_data` runs inside `Sync` with `blaze` instead of `EM.run` and no longer stores state on instance variables. `MixinBot::Blaze::Reactor` defaults to `api.blaze` and flushes after outbound frames and keepalive pings.
+
+  Migration: replace `EM.run` / `start_blaze_connect` loops with `MixinBot::Blaze::Reactor` or `api.blaze` inside an `Async` block (see `examples/blaze.rb`), and pass an `Async::WebSocket::Connection` (implementing `#write` / `#flush`) to `blaze_send_*`.
+
+### Fixed
+
+- **Shell-free native `mixin` CLI invocation in `MixinBot::API`.** `encode_raw_transaction_native`, `decode_raw_transaction_native`, and `command?` now pass argv elements to `Open3.capture3` instead of interpolating into a shell string, validate JSON/hex inputs (raising `MixinBot::ArgumentError`), and check command exit status.
+
+### Removed
+
+- **`faye-websocket` runtime dependency** (along with its transitive `eventmachine`, `websocket-driver`, and `websocket-extensions` gems) and `require 'faye/websocket'` from `lib/mixin_bot.rb`.
+- **`API#start_blaze_connect`**, **`MixinBot::API::BlazeAsync`** (consolidated into `MixinBot::API::Blaze`), **`MixinBot::Proxy#faye_options`**, and **`examples/blaze_async.rb`** (`examples/blaze.rb` is now the `async-websocket` example).
+
 ## [4.0.0] - 2026-12-15
 
 ### Added

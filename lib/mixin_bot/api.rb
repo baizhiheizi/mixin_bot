@@ -8,7 +8,6 @@ require_relative 'api/asset'
 require_relative 'api/attachment'
 require_relative 'api/auth'
 require_relative 'api/blaze'
-require_relative 'api/blaze_async'
 require_relative 'api/chain'
 require_relative 'api/code'
 require_relative 'api/circle'
@@ -108,7 +107,7 @@ module MixinBot
   # - send_safe_transaction - Submit signed transactions
   #
   # === Messaging
-  # - start_blaze_connect - Connect to Blaze WebSocket
+  # - blaze - Connect to Blaze WebSocket
   # - send_message - Send text/data messages
   # - post_encrypted_messages - Send encrypted messages
   #
@@ -306,16 +305,22 @@ module MixinBot
     #
     # @param json [String] the transaction JSON
     # @return [String] the encoded raw transaction
-    # @raise [RuntimeError] if mixin command is not available
+    # @raise [MixinBot::ArgumentError] if json is not a valid JSON String
+    # @raise [RuntimeError] if mixin command is not available or fails
     #
     def encode_raw_transaction_native(json)
       ensure_mixin_command_exist
-      command = format("mixin signrawtransaction --raw '%<arg>s'", arg: json)
+      raise MixinBot::ArgumentError, 'json must be a JSON String' unless json.is_a?(String)
 
-      output, error = Open3.capture3(command)
+      JSON.parse(json)
+
+      output, error, status = Open3.capture3('mixin', 'signrawtransaction', '--raw', json)
       raise error unless error.empty?
+      raise "mixin signrawtransaction failed (status #{status.exitstatus})" unless status.success?
 
       output.chomp
+    rescue JSON::ParserError => e
+      raise MixinBot::ArgumentError, "invalid transaction JSON: #{e.message}"
     end
 
     ##
@@ -326,14 +331,18 @@ module MixinBot
     #
     # @param raw [String] the hex-encoded raw transaction
     # @return [Hash] the decoded transaction
-    # @raise [RuntimeError] if mixin command is not available
+    # @raise [MixinBot::ArgumentError] if raw is not valid even-length hex
+    # @raise [RuntimeError] if mixin command is not available or fails
     #
     def decode_raw_transaction_native(raw)
       ensure_mixin_command_exist
-      command = format("mixin decoderawtransaction --raw '%<arg>s'", arg: raw)
+      unless raw.is_a?(String) && !raw.empty? && raw.bytesize.even? && raw.match?(/\A\h+\z/)
+        raise MixinBot::ArgumentError, 'invalid transaction hex'
+      end
 
-      output, error = Open3.capture3(command)
+      output, error, status = Open3.capture3('mixin', 'decoderawtransaction', '--raw', raw)
       raise error unless error.empty?
+      raise "mixin decoderawtransaction failed (status #{status.exitstatus})" unless status.success?
 
       JSON.parse output.chomp
     end
@@ -344,7 +353,6 @@ module MixinBot
     include MixinBot::API::Attachment
     include MixinBot::API::Auth
     include MixinBot::API::Blaze
-    include MixinBot::API::BlazeAsync
     include MixinBot::API::Chain
     include MixinBot::API::Code
     include MixinBot::API::Circle
@@ -397,8 +405,10 @@ module MixinBot
     end
 
     def command?(name)
-      `which #{name}`
-      $CHILD_STATUS.success?
+      _output, _error, status = Open3.capture3('which', name.to_s)
+      status.success?
+    rescue Errno::ENOENT
+      false
     end
   end
 end

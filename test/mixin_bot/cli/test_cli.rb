@@ -18,7 +18,9 @@ module MixinBot
       refute_includes methods, :initialize
       refute_includes methods, :client
       refute_includes methods, :access_token
-      refute_includes methods, :start_blaze_connect
+      refute_includes methods, :blaze
+      refute_includes methods, :blaze_async
+      refute_respond_to MixinBot.api, :start_blaze_connect
     end
 
     def test_list_includes_me

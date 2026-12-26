@@ -2,51 +2,350 @@
 
 require 'test_helper'
 require 'base64'
+require 'openssl'
+require 'socket'
 
 module MixinBot
   ##
-  # Offline unit tests for +MixinBot::API::Blaze+ — the seven +blaze_send_*+
-  # helpers that publish messages over an already-open Blaze WebSocket.
+  # Offline unit tests for +MixinBot::API::Blaze+ — the +async-websocket+
+  # connection entry point (+blaze+ / +blaze_async+), HTTP/HTTPS proxy CONNECT
+  # tunnel endpoint, and the seven +blaze_send_*+ helpers.
   #
-  # The +start_blaze_connect+ / +blaze+ entry points need Faye::WebSocket
-  # + EventMachine and are out of scope here; the helpers below only depend
-  # on +MixinBot::API::Message#write_ws_message+ (+ Base64 + JSON + UUID), so
-  # they can be exercised byte-for-byte by stubbing the socket.
-  #
-  # The wire format under test: every +blaze_send_*+ emits a gzip-compressed
+  # The wire format under test: every +blaze_send_*+ wraps a gzip-compressed
   # JSON envelope of shape
   #   { id: <uuid>, action: "CREATE_MESSAGE", params: { conversation_id: …,
   #     recipient_id: …, message_id: <uuid>, category: …, data_base64: … } }
-  # The +data_base64+ payload is +Base64.urlsafe_encode64(json_data, padding: false)+
-  # for the structured-message helpers, or +Base64.urlsafe_encode64(content,
+  # in a +Protocol::WebSocket::BinaryMessage+, writes it to the connection,
+  # and flushes. The +data_base64+ payload is
+  # +Base64.urlsafe_encode64(json_data, padding: false)+ for the
+  # structured-message helpers, or +Base64.urlsafe_encode64(content,
   # padding: false)+ for plain text.
   class TestBlaze < Minitest::Test
     CONV = '00000000-0000-0000-0000-000000000001'
     RECIPIENT = '00000000-0000-0000-0000-000000000002'
     UUID_PATTERN = /\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i
 
-    # Captures everything +.send+ hands it, then returns self so the helpers
-    # can chain. +sent+ holds the raw byte arrays exactly as +write_ws_message+
-    # produced them; +envelopes+ holds the decoded JSON for assertions.
-    class FakeSocket
-      attr_reader :sent, :envelopes
+    # Captures everything +.write+ hands it and counts +.flush+ calls, then
+    # returns self from +.write+ so helpers can chain.
+    class FakeConnection
+      attr_reader :frames, :envelopes, :flushes
 
       def initialize(api)
         @api = api
-        @sent = []
+        @frames = []
         @envelopes = []
+        @flushes = 0
       end
 
-      def send(bytes)
-        @sent << bytes
-        @envelopes << JSON.parse(@api.ws_message(bytes))
+      def write(message)
+        raise "expected Protocol::WebSocket::BinaryMessage, got #{message.class}" unless message.is_a?(Protocol::WebSocket::BinaryMessage)
+
+        @frames << message
+        @envelopes << JSON.parse(@api.ws_message(message.to_str))
         self
+      end
+
+      def flush
+        @flushes += 1
       end
     end
 
     def setup
       OfflineConfig.apply!
-      @socket = FakeSocket.new(MixinBot.api)
+      @connection = FakeConnection.new(MixinBot.api)
+    end
+
+    # =================================================================
+    # Connection contract (blaze / blaze_async)
+    # =================================================================
+
+    def test_returns_the_connect_result_unchanged
+      captured = capture_connect { MixinBot.api.blaze }
+
+      assert_equal :connection, captured[:result]
+    end
+
+    def test_builds_the_endpoint_from_the_configured_blaze_host
+      captured = capture_connect { MixinBot.api.blaze }
+
+      assert_includes captured[:endpoint].to_s, MixinBot.config.blaze_host
+    end
+
+    def test_forces_the_http1_alpn_upgrade_path
+      captured = capture_connect { MixinBot.api.blaze }
+
+      assert_equal Async::HTTP::Protocol::HTTP11.names, captured[:endpoint].alpn_protocols
+    end
+
+    def test_negotiates_the_mixin_blaze_subprotocol
+      captured = capture_connect { MixinBot.api.blaze }
+
+      assert_equal ['Mixin-Blaze-1'], captured[:options][:protocols]
+    end
+
+    def test_sends_the_bearer_authorization_and_user_agent_headers
+      captured = capture_connect { MixinBot.api.blaze }
+      headers = captured[:options][:headers]
+
+      assert_match(/\ABearer .+\z/, headers['Authorization'])
+      assert_equal "mixin_bot/#{MixinBot::VERSION}", headers['User-Agent']
+    end
+
+    def test_passes_the_handler_through_to_the_client
+      handler = Class.new(Async::WebSocket::Connection)
+      captured = capture_connect { MixinBot.api.blaze(handler: handler) }
+
+      assert_equal handler, captured[:options][:handler]
+    end
+
+    def test_defaults_the_handler_to_the_library_connection
+      captured = capture_connect { MixinBot.api.blaze }
+
+      assert_equal Async::WebSocket::Connection, captured[:options][:handler]
+    end
+
+    def test_forwards_endpoint_options_to_the_endpoint
+      captured = capture_connect { MixinBot.api.blaze(endpoint_options: { timeout: 42 }) }
+
+      assert_equal 42, captured[:endpoint].timeout
+    end
+
+    def test_forwards_block_to_async_websocket_client
+      yielded = nil
+      captured = capture_connect do
+        MixinBot.api.blaze do |conn|
+          yielded = conn
+          :block_result
+        end
+      end
+
+      refute_nil captured[:block]
+      assert_equal :connection, yielded
+      assert_equal :block_result, captured[:result]
+    end
+
+    def test_blaze_async_aliases_blaze_and_forwards_options_and_block
+      handler = Class.new(Async::WebSocket::Connection)
+      yielded = nil
+      captured = capture_connect do
+        MixinBot.api.blaze_async(handler: handler, endpoint_options: { timeout: 21 }) do |conn|
+          yielded = conn
+          :aliased_result
+        end
+      end
+
+      assert_equal MixinBot::API.instance_method(:blaze), MixinBot::API.instance_method(:blaze_async)
+      assert_equal handler, captured[:options][:handler]
+      assert_equal 21, captured[:endpoint].timeout
+      refute_nil captured[:block]
+      assert_equal :connection, yielded
+      assert_equal :aliased_result, captured[:result]
+    end
+
+    def test_requiring_mixin_bot_loads_neither_faye_nor_eventmachine
+      script = <<~RUBY
+        require 'mixin_bot'
+        leaked = $LOADED_FEATURES.select do |path|
+          path.include?('faye') || path.include?('eventmachine')
+        end
+        warn leaked.join("\n") unless leaked.empty?
+        exit(leaked.empty? ? 0 : 1)
+      RUBY
+
+      assert system({ 'RUBYOPT' => '-rbundler/setup' }, Gem.ruby, '-Ilib', '-e', script),
+             'requiring mixin_bot must not load faye-websocket or eventmachine'
+    end
+
+    # =================================================================
+    # Proxy tunneling (HttpConnectEndpoint)
+    # =================================================================
+
+    def test_uses_direct_endpoint_when_proxy_is_unset
+      previous = MixinBot.config.proxy
+      MixinBot.config.proxy = nil
+
+      captured = capture_connect { MixinBot.api.blaze }
+      underlying = captured[:endpoint].endpoint.endpoint
+
+      refute_instance_of MixinBot::API::Blaze::HttpConnectEndpoint, underlying
+    ensure
+      MixinBot.config.proxy = previous
+    end
+
+    def test_wraps_endpoint_in_http_connect_tunnel_when_proxy_is_set
+      previous = MixinBot.config.proxy
+      MixinBot.config.proxy = 'http://alice:secret@127.0.0.1:7890'
+
+      captured = capture_connect { MixinBot.api.blaze }
+      underlying = captured[:endpoint].endpoint.endpoint
+
+      assert_instance_of MixinBot::API::Blaze::HttpConnectEndpoint, underlying
+      assert_equal MixinBot.config.proxy_config, underlying.proxy
+      assert_equal "#{MixinBot.config.blaze_host}:443", underlying.authority
+    ensure
+      MixinBot.config.proxy = previous
+    end
+
+    def test_forwards_proxy_ssl_context_to_http_connect_endpoint
+      previous = MixinBot.config.proxy
+      MixinBot.config.proxy = 'https://127.0.0.1:7890'
+      ctx = OpenSSL::SSL::SSLContext.new
+
+      captured = capture_connect { MixinBot.api.blaze(proxy_ssl_context: ctx) }
+      underlying = captured[:endpoint].endpoint.endpoint
+
+      assert_instance_of MixinBot::API::Blaze::HttpConnectEndpoint, underlying
+      assert_same ctx, underlying.ssl_context
+    ensure
+      MixinBot.config.proxy = previous
+    end
+
+    def test_http_connect_endpoint_uses_custom_ssl_context_for_https_proxy
+      server_ctx, cert = self_signed_localhost_tls
+      tcp_server = TCPServer.new('127.0.0.1', 0)
+      port = tcp_server.addr[1]
+      ssl_server = OpenSSL::SSL::SSLServer.new(tcp_server, server_ctx)
+      proxy = MixinBot::Proxy.parse("https://bob:pass@localhost:#{port}")
+
+      trusted_store = OpenSSL::X509::Store.new
+      trusted_store.add_cert(cert)
+      trusted_ctx = OpenSSL::SSL::SSLContext.new
+      trusted_ctx.verify_mode = OpenSSL::SSL::VERIFY_PEER
+      trusted_ctx.cert_store = trusted_store
+
+      untrusted_ctx = OpenSSL::SSL::SSLContext.new
+      untrusted_ctx.verify_mode = OpenSSL::SSL::VERIFY_PEER
+      untrusted_ctx.cert_store = OpenSSL::X509::Store.new
+
+      Sync do |task|
+        server_task = task.async do
+          client = ssl_server.accept
+          client.gets("\r\n\r\n")
+          client.write("HTTP/1.1 200 Connection Established\r\n\r\n")
+          client.close
+        end
+
+        endpoint = MixinBot::API::Blaze::HttpConnectEndpoint.new(proxy, 'blaze.mixin.one:443', ssl_context: trusted_ctx)
+        socket = endpoint.connect
+        socket.close unless socket.closed?
+        server_task.wait
+      end
+
+      Sync do |task|
+        server_task = task.async do
+          client = ssl_server.accept
+          client.close
+        rescue OpenSSL::SSL::SSLError, IOError, Errno::ECONNRESET
+          nil
+        end
+
+        endpoint = MixinBot::API::Blaze::HttpConnectEndpoint.new(proxy, 'blaze.mixin.one:443', ssl_context: untrusted_ctx)
+        assert_raises(OpenSSL::SSL::SSLError) { endpoint.connect }
+        server_task.wait
+      end
+    ensure
+      ssl_server&.close
+      tcp_server&.close unless tcp_server&.closed?
+    end
+
+    def test_http_connect_endpoint_tunnels_over_http_proxy_with_auth
+      server = TCPServer.new('127.0.0.1', 0)
+      port = server.addr[1]
+      proxy = MixinBot::Proxy.parse("http://alice:s3cr3t@127.0.0.1:#{port}")
+      received_request = +''
+
+      Sync do |task|
+        server_task = task.async do
+          client = server.accept
+          received_request << client.gets("\r\n\r\n").to_s
+          client.write("HTTP/1.1 200 Connection Established\r\n\r\n")
+          assert_equal 'ping', client.read(4)
+          client.write('pong')
+          client.close
+        end
+
+        endpoint = MixinBot::API::Blaze::HttpConnectEndpoint.new(proxy, 'blaze.mixin.one:443')
+        socket = endpoint.connect
+        begin
+          socket.write('ping')
+          assert_equal 'pong', socket.read(4)
+        ensure
+          socket.close unless socket.closed?
+        end
+
+        server_task.wait
+      end
+
+      expected_auth = "Basic #{Base64.strict_encode64('alice:s3cr3t')}"
+      assert_includes received_request, "CONNECT blaze.mixin.one:443 HTTP/1.1\r\n"
+      assert_includes received_request, "Host: blaze.mixin.one:443\r\n"
+      assert_includes received_request, "Proxy-Authorization: #{expected_auth}\r\n"
+    ensure
+      server&.close
+    end
+
+    def test_http_connect_endpoint_raises_on_non_200_proxy_response
+      server = TCPServer.new('127.0.0.1', 0)
+      port = server.addr[1]
+      proxy = MixinBot::Proxy.parse("http://127.0.0.1:#{port}")
+
+      Sync do |task|
+        server_task = task.async do
+          client = server.accept
+          client.gets("\r\n\r\n")
+          client.write("HTTP/1.1 407 Proxy Authentication Required\r\n\r\n")
+          client.close
+        end
+
+        endpoint = MixinBot::API::Blaze::HttpConnectEndpoint.new(proxy, 'blaze.mixin.one:443')
+        error = assert_raises(MixinBot::HttpError) { endpoint.connect }
+        assert_match(/407/, error.message)
+
+        server_task.wait
+      end
+    ensure
+      server&.close
+    end
+
+    def test_http_connect_endpoint_bridges_https_proxy_to_raw_socket
+      tcp_server = TCPServer.new('127.0.0.1', 0)
+      port = tcp_server.addr[1]
+      ssl_server = OpenSSL::SSL::SSLServer.new(tcp_server, self_signed_localhost_context)
+      proxy = MixinBot::Proxy.parse("https://bob:pass@localhost:#{port}")
+      received_request = +''
+
+      Sync do |task|
+        server_task = task.async do
+          client = ssl_server.accept
+          received_request << client.gets("\r\n\r\n").to_s
+          client.write("HTTP/1.1 200 Connection Established\r\n\r\n")
+          assert_equal 'hello-https', client.read(11)
+          client.write('world-https')
+          client.close
+        end
+
+        endpoint = MixinBot::API::Blaze::HttpConnectEndpoint.new(proxy, 'blaze.mixin.one:443')
+        socket = endpoint.connect
+        begin
+          assert_kind_of ::Socket, socket
+          # Ensure Ruby OpenSSL accepts the bridged socket as a File/Socket (not an SSLSocket).
+          wrapper = OpenSSL::SSL::SSLSocket.new(socket)
+          assert_instance_of OpenSSL::SSL::SSLSocket, wrapper
+
+          socket.write('hello-https')
+          assert_equal 'world-https', socket.read(11)
+        ensure
+          socket.close unless socket.closed?
+        end
+
+        server_task.wait
+      end
+
+      assert_includes received_request, "CONNECT blaze.mixin.one:443 HTTP/1.1\r\n"
+      assert_includes received_request, "Proxy-Authorization: Basic #{Base64.strict_encode64('bob:pass')}\r\n"
+    ensure
+      ssl_server&.close
+      tcp_server&.close unless tcp_server&.closed?
     end
 
     # =================================================================
@@ -55,14 +354,14 @@ module MixinBot
 
     def test_plain_text_sends_a_create_message_envelope
       MixinBot.api.blaze_send_plain_text(
-        @socket,
+        @connection,
         conversation_id: CONV,
         recipient_id: RECIPIENT,
         content: 'hello'
       )
 
-      assert_equal 1, @socket.envelopes.length
-      env = @socket.envelopes.first
+      assert_equal 1, @connection.envelopes.length
+      env = @connection.envelopes.first
 
       assert_equal 'CREATE_MESSAGE', env['action']
       assert_match UUID_PATTERN, env['id']
@@ -79,43 +378,43 @@ module MixinBot
 
     def test_plain_text_coerces_non_string_content_to_string
       MixinBot.api.blaze_send_plain_text(
-        @socket,
+        @connection,
         conversation_id: CONV,
         recipient_id: RECIPIENT,
         content: 42
       )
 
-      decoded = Base64.urlsafe_decode64(@socket.envelopes.first['params']['data_base64'])
+      decoded = Base64.urlsafe_decode64(@connection.envelopes.first['params']['data_base64'])
       assert_equal '42', decoded
     end
 
     def test_plain_text_emits_a_fresh_message_id_per_call
       MixinBot.api.blaze_send_plain_text(
-        @socket,
+        @connection,
         conversation_id: CONV,
         recipient_id: RECIPIENT,
         content: 'a'
       )
       MixinBot.api.blaze_send_plain_text(
-        @socket,
+        @connection,
         conversation_id: CONV,
         recipient_id: RECIPIENT,
         content: 'b'
       )
 
-      ids = @socket.envelopes.map { |e| e['params']['message_id'] }
+      ids = @connection.envelopes.map { |e| e['params']['message_id'] }
       refute_equal ids[0], ids[1]
     end
 
     def test_plain_text_payload_is_urlsafe_base64_without_padding
       MixinBot.api.blaze_send_plain_text(
-        @socket,
+        @connection,
         conversation_id: CONV,
         recipient_id: RECIPIENT,
         content: 'pad?'
       )
 
-      data_b64 = @socket.envelopes.first['params']['data_base64']
+      data_b64 = @connection.envelopes.first['params']['data_base64']
       refute_includes data_b64, '='
       # urlsafe alphabet uses '-' / '_' instead of '+' / '/'.
       assert_equal Base64.urlsafe_encode64('pad?', padding: false), data_b64
@@ -127,13 +426,13 @@ module MixinBot
 
     def test_post_payload_is_byte_equivalent_to_plain_text
       MixinBot.api.blaze_send_plain_text(
-        @socket,
+        @connection,
         conversation_id: CONV,
         recipient_id: RECIPIENT,
         content: 'a post'
       )
       MixinBot.api.blaze_send_post(
-        @socket,
+        @connection,
         conversation_id: CONV,
         recipient_id: RECIPIENT,
         content: 'a post'
@@ -142,8 +441,8 @@ module MixinBot
       # Each call gets a fresh envelope + message UUID, so the envelopes are
       # not whole-object equal; but the JSON payload + category + base64
       # body must be identical.
-      e0 = @socket.envelopes[0]['params']
-      e1 = @socket.envelopes[1]['params']
+      e0 = @connection.envelopes[0]['params']
+      e1 = @connection.envelopes[1]['params']
       assert_equal e0['category'], e1['category']
       assert_equal e0['data_base64'], e1['data_base64']
       assert_equal e0['conversation_id'], e1['conversation_id']
@@ -156,13 +455,13 @@ module MixinBot
 
     def test_recall_wraps_message_id_in_json_data
       MixinBot.api.blaze_send_recall_message(
-        @socket,
+        @connection,
         conversation_id: CONV,
         recipient_id: RECIPIENT,
         message_id: 'recalled-message-uuid'
       )
 
-      params = @socket.envelopes.first['params']
+      params = @connection.envelopes.first['params']
       assert_equal 'MESSAGE_RECALL', params['category']
 
       decoded = Base64.urlsafe_decode64(params['data_base64'])
@@ -171,13 +470,13 @@ module MixinBot
 
     def test_recall_envelope_message_id_differs_from_recalled_id
       MixinBot.api.blaze_send_recall_message(
-        @socket,
+        @connection,
         conversation_id: CONV,
         recipient_id: RECIPIENT,
         message_id: 'recalled-message-uuid'
       )
 
-      params = @socket.envelopes.first['params']
+      params = @connection.envelopes.first['params']
       # The envelope's message_id is a fresh UUID for the RECALL action itself,
       # not the recalled message — caller passes the recalled id in `data`.
       refute_equal 'recalled-message-uuid', params['message_id']
@@ -190,13 +489,13 @@ module MixinBot
 
     def test_contact_wraps_user_id_in_json_data
       MixinBot.api.blaze_send_contact(
-        @socket,
+        @connection,
         conversation_id: CONV,
         recipient_id: RECIPIENT,
         contact_id: TEST_UID_2
       )
 
-      params = @socket.envelopes.first['params']
+      params = @connection.envelopes.first['params']
       assert_equal 'PLAIN_CONTACT', params['category']
 
       decoded = Base64.urlsafe_decode64(params['data_base64'])
@@ -209,7 +508,7 @@ module MixinBot
 
     def test_app_card_packs_all_four_fields_into_json_data
       MixinBot.api.blaze_send_app_card(
-        @socket,
+        @connection,
         conversation_id: CONV,
         recipient_id: RECIPIENT,
         title: 'T',
@@ -218,7 +517,7 @@ module MixinBot
         icon_url: 'https://example.com/i.png'
       )
 
-      params = @socket.envelopes.first['params']
+      params = @connection.envelopes.first['params']
       assert_equal 'APP_CARD', params['category']
 
       decoded = Base64.urlsafe_decode64(params['data_base64'])
@@ -235,7 +534,7 @@ module MixinBot
 
     def test_app_card_preserves_field_order_in_json
       MixinBot.api.blaze_send_app_card(
-        @socket,
+        @connection,
         conversation_id: CONV,
         recipient_id: RECIPIENT,
         title: 'T',
@@ -244,7 +543,7 @@ module MixinBot
         icon_url: 'I'
       )
 
-      decoded = Base64.urlsafe_decode64(@socket.envelopes.first['params']['data_base64'])
+      decoded = Base64.urlsafe_decode64(@connection.envelopes.first['params']['data_base64'])
       # +Hash#to_json+ preserves insertion order in modern Ruby; the helper
       # builds the hash in keyword order so the on-wire JSON keys follow.
       assert_equal %w[title description action icon_url], JSON.parse(decoded).keys
@@ -252,7 +551,7 @@ module MixinBot
 
     def test_app_card_includes_cover_url_and_actions_when_given
       MixinBot.api.blaze_send_app_card(
-        @socket,
+        @connection,
         conversation_id: CONV,
         recipient_id: RECIPIENT,
         title: 'T',
@@ -263,7 +562,7 @@ module MixinBot
         actions: [{ 'label' => 'Open', 'color' => '#0000FF', 'action' => 'https://example.com/open' }]
       )
 
-      decoded = Base64.urlsafe_decode64(@socket.envelopes.first['params']['data_base64'])
+      decoded = Base64.urlsafe_decode64(@connection.envelopes.first['params']['data_base64'])
       assert_equal(
         {
           'title' => 'T',
@@ -279,7 +578,7 @@ module MixinBot
 
     def test_app_card_omits_cover_url_and_actions_when_absent
       MixinBot.api.blaze_send_app_card(
-        @socket,
+        @connection,
         conversation_id: CONV,
         recipient_id: RECIPIENT,
         title: 'T',
@@ -288,7 +587,7 @@ module MixinBot
         icon_url: 'I'
       )
 
-      decoded = JSON.parse(Base64.urlsafe_decode64(@socket.envelopes.first['params']['data_base64']))
+      decoded = JSON.parse(Base64.urlsafe_decode64(@connection.envelopes.first['params']['data_base64']))
       refute decoded.key?('cover_url')
       refute decoded.key?('actions')
     end
@@ -299,7 +598,7 @@ module MixinBot
 
     def test_app_button_wraps_a_single_button_array_in_json_data
       MixinBot.api.blaze_send_app_button(
-        @socket,
+        @connection,
         conversation_id: CONV,
         recipient_id: RECIPIENT,
         label: 'Tap',
@@ -307,7 +606,7 @@ module MixinBot
         color: '#FF0000'
       )
 
-      params = @socket.envelopes.first['params']
+      params = @connection.envelopes.first['params']
       assert_equal 'APP_BUTTON_GROUP', params['category']
 
       decoded = Base64.urlsafe_decode64(params['data_base64'])
@@ -327,13 +626,13 @@ module MixinBot
         { label: 'No',  action: 'no',   color: '#F00' }
       ]
       MixinBot.api.blaze_send_group_app_button(
-        @socket,
+        @connection,
         conversation_id: CONV,
         recipient_id: RECIPIENT,
         buttons: buttons
       )
 
-      params = @socket.envelopes.first['params']
+      params = @connection.envelopes.first['params']
       assert_equal 'APP_BUTTON_GROUP', params['category']
 
       decoded = Base64.urlsafe_decode64(params['data_base64'])
@@ -343,15 +642,15 @@ module MixinBot
 
     def test_group_app_button_uses_same_category_as_single_button_form
       MixinBot.api.blaze_send_app_button(
-        @socket, conversation_id: CONV, recipient_id: RECIPIENT,
-                 label: 'a', action: 'a', color: '#000'
+        @connection, conversation_id: CONV, recipient_id: RECIPIENT,
+                     label: 'a', action: 'a', color: '#000'
       )
       MixinBot.api.blaze_send_group_app_button(
-        @socket, conversation_id: CONV, recipient_id: RECIPIENT,
-                 buttons: [{ label: 'b', action: 'b', color: '#000' }]
+        @connection, conversation_id: CONV, recipient_id: RECIPIENT,
+                     buttons: [{ label: 'b', action: 'b', color: '#000' }]
       )
 
-      cats = @socket.envelopes.map { |e| e['params']['category'] }
+      cats = @connection.envelopes.map { |e| e['params']['category'] }
       assert_equal %w[APP_BUTTON_GROUP APP_BUTTON_GROUP], cats
     end
 
@@ -359,7 +658,7 @@ module MixinBot
     # Wire-format invariants shared by every helper
     # =================================================================
 
-    def test_every_helper_emits_a_gzipped_byte_array
+    def test_every_helper_emits_a_flushed_gzipped_binary_message
       helpers = %i[
         blaze_send_plain_text
         blaze_send_recall_message
@@ -371,19 +670,17 @@ module MixinBot
 
       helpers.each do |m|
         args = base_args_for(m)
-        MixinBot.api.public_send(m, @socket, **args)
+        MixinBot.api.public_send(m, @connection, **args)
       end
 
-      assert_equal helpers.length, @socket.sent.length
-      @socket.sent.each do |bytes|
-        assert_kind_of Array, bytes
-        # +write_ws_message+ uses +io.string.unpack('c*')+ which yields
-        # signed 8-bit integers (-128..127). Faye::WebSocket repacks to
-        # unsigned on the wire, but the in-memory shape is signed.
-        assert(bytes.all? { |b| b.is_a?(Integer) && b.between?(-128, 127) },
-               'every byte must be an 8-bit integer (signed)')
+      assert_equal helpers.length, @connection.frames.length
+      assert_equal helpers.length, @connection.flushes
+      @connection.frames.each do |frame|
+        assert_instance_of Protocol::WebSocket::BinaryMessage, frame
+        payload = frame.to_str
+        assert_equal Encoding::ASCII_8BIT, payload.encoding
         # Sanity: gzip magic number (0x1f 0x8b) is the first two bytes.
-        assert_equal [0x1f, -117], bytes[0, 2]
+        assert payload.start_with?("\x1f\x8b".b), 'frame payload must start with gzip magic bytes'
       end
     end
 
@@ -398,10 +695,10 @@ module MixinBot
       ]
 
       helpers.each do |m|
-        MixinBot.api.public_send(m, @socket, **base_args_for(m))
+        MixinBot.api.public_send(m, @connection, **base_args_for(m))
       end
 
-      actions = @socket.envelopes.map { |e| e['action'] }
+      actions = @connection.envelopes.map { |e| e['action'] }
       assert helpers.length.times.all? { |i| actions[i] == 'CREATE_MESSAGE' },
              "all helpers must use action=CREATE_MESSAGE, got #{actions.inspect}"
     end
@@ -417,72 +714,58 @@ module MixinBot
       ]
 
       helpers.each do |m|
-        MixinBot.api.public_send(m, @socket, **base_args_for(m))
+        MixinBot.api.public_send(m, @connection, **base_args_for(m))
       end
 
-      ids = @socket.envelopes.map { |e| e['id'] }
+      ids = @connection.envelopes.map { |e| e['id'] }
       assert_equal ids.uniq.length, ids.length, 'each call should mint a fresh envelope id'
       ids.each { |id| assert_match UUID_PATTERN, id }
     end
 
-    # =================================================================
-    # Blaze proxy forwarding
-    # =================================================================
-
-    def test_blaze_omits_proxy_when_unconfigured
-      previous = MixinBot.config.proxy
-      MixinBot.config.proxy = nil
-
-      captured = capture_faye_client_new { MixinBot.api.blaze }
-
-      refute captured[:options].key?(:proxy)
-    ensure
-      MixinBot.config.proxy = previous
-    end
-
-    def test_blaze_forwards_proxy_origin_without_credentials
-      previous = MixinBot.config.proxy
-      MixinBot.config.proxy = 'http://127.0.0.1:7890'
-
-      captured = capture_faye_client_new { MixinBot.api.blaze }
-
-      assert_equal({ origin: 'http://127.0.0.1:7890' }, captured[:options][:proxy])
-    ensure
-      MixinBot.config.proxy = previous
-    end
-
-    def test_blaze_forwards_proxy_origin_and_basic_auth_header
-      previous = MixinBot.config.proxy
-      MixinBot.config.proxy = 'http://alice:s3cr3t@127.0.0.1:7890'
-
-      captured = capture_faye_client_new { MixinBot.api.blaze }
-
-      assert_equal(
-        {
-          origin: 'http://127.0.0.1:7890',
-          headers: { 'Proxy-Authorization' => "Basic #{Base64.strict_encode64('alice:s3cr3t')}" }
-        },
-        captured[:options][:proxy]
-      )
-    ensure
-      MixinBot.config.proxy = previous
-    end
-
     private
 
-    def capture_faye_client_new
+    def capture_connect(&call)
       captured = {}
-      original = Faye::WebSocket::Client.method(:new)
-      Faye::WebSocket::Client.define_singleton_method(:new) do |url, protocols, options|
-        captured[:url] = url
-        captured[:protocols] = protocols
+      original = Async::WebSocket::Client.method(:connect)
+      stub = lambda do |endpoint, **options, &blk|
+        captured[:endpoint] = endpoint
         captured[:options] = options
-        :fake_ws
+        captured[:block] = blk
+        blk ? blk.call(:connection) : :connection
       end
-      captured[:result] = yield
+
+      Async::WebSocket::Client.define_singleton_method(:connect, stub)
+      captured[:result] = call.call
       captured
     ensure
-      Faye::WebSocket::Client.define_singleton_method(:new, original) if original
+      Async::WebSocket::Client.define_singleton_method(:connect, original)
+    end
+
+    def self_signed_localhost_context
+      self_signed_localhost_tls.first
+    end
+
+    def self_signed_localhost_tls
+      key = OpenSSL::PKey::RSA.new(2048)
+      cert = OpenSSL::X509::Certificate.new
+      cert.version = 2
+      cert.serial = 1
+      cert.subject = OpenSSL::X509::Name.parse('/CN=localhost')
+      cert.issuer = cert.subject
+      cert.public_key = key.public_key
+      cert.not_before = Time.now - 60
+      cert.not_after = Time.now + 3600
+      ef = OpenSSL::X509::ExtensionFactory.new
+      ef.subject_certificate = cert
+      ef.issuer_certificate = cert
+      cert.add_extension(ef.create_extension('basicConstraints', 'CA:TRUE', true))
+      cert.add_extension(ef.create_extension('subjectAltName', 'DNS:localhost', false))
+      cert.sign(key, OpenSSL::Digest.new('SHA256'))
+
+      ctx = OpenSSL::SSL::SSLContext.new
+      ctx.cert = cert
+      ctx.key = key
+      [ctx, cert]
     end
 
     # Per-helper argument map for the invariant tests above.

@@ -47,6 +47,7 @@ WebMock.enable!
 # The offline stub below replaces #sign_safe_transaction; the real one stays
 # reachable for the tests of it.
 SIGN_SAFE_TRANSACTION = MixinBot::API::Transaction.instance_method(:sign_safe_transaction)
+AUTHORIZATION_DATA = MixinBot::API::Auth.instance_method(:authorization_data)
 if ENV['LIVE'].to_s == '1'
   WebMock.allow_net_connect!
   MixinBot.configure do
@@ -63,7 +64,7 @@ else
   OfflineConfig.apply!
   MixinBot.deprecator.behavior = :silence
 
-  # Avoid real EventMachine / Blaze in default tests.
+  # Avoid real Blaze WebSocket connections in default tests.
   MixinBot::API::Auth.prepend(Module.new do
     def authorization_data(_app_id, scope = ['PROFILE:READ'], _code_verifier = nil)
       { 'authorization_id' => SecureRandom.uuid, 'scopes' => scope }
