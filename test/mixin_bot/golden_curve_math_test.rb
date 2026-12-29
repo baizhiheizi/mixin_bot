@@ -107,11 +107,9 @@ module MixinBot
 
     def test_sign_safe_transaction
       @data['sign_safe_transaction'].each do |recorded|
-        signed = SIGN_SAFE_TRANSACTION.bind_call(
-          message_api,
-          raw: recorded['raw'], utxos: recorded['utxos'].map { |utxo| Support::IndifferentHash.from(utxo) },
-          request: { 'views' => canonical_views(recorded) }, spend_key: recorded['spend_key']
-        )
+        signed = Safe::TransactionSigner.sign_real(config: message_api.config,
+                                                   raw: recorded['raw'], utxos: recorded['utxos'].map { |utxo| Support::IndifferentHash.from(utxo) },
+                                                   request: { 'views' => canonical_views(recorded) }, spend_key: recorded['spend_key'])
         assert_equal recorded['result'], signed, recorded['label']
       end
     end
@@ -260,11 +258,9 @@ module MixinBot
         ciphertext = message_api.encrypt_message(message['data'], sessions(message), sk: unhex(message['sk']), pk: unhex(message['pk']))
         assert_equal Base64.urlsafe_decode64(message['data']), Base64.urlsafe_decode64(message_api.decrypt_message(ciphertext, sk: unhex(recipient['sk']), si: recipient['si']))
 
-        SIGN_SAFE_TRANSACTION.bind_call(
-          message_api,
-          raw: signed['raw'], utxos: signed['utxos'].map { |utxo| Support::IndifferentHash.from(utxo) },
-          request: { 'views' => canonical_views(signed) }, spend_key: signed['spend_key']
-        )
+        Safe::TransactionSigner.sign_real(config: message_api.config,
+                                          raw: signed['raw'], utxos: signed['utxos'].map { |utxo| Support::IndifferentHash.from(utxo) },
+                                          request: { 'views' => canonical_views(signed) }, spend_key: signed['spend_key'])
         with_singleton_methods(SecureRandom, random_bytes: seed_random_bytes) do
           MixAddress.new(members: [xin], threshold: 1).request_or_generate_ghost_keys(1, api: message_api)
         end

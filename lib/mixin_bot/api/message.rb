@@ -16,56 +16,26 @@ module MixinBot
         write_ws_message(action: 'ACKNOWLEDGE_MESSAGE_RECEIPT', params:)
       end
 
-      def plain_text(options)
-        base_message_params(options.merge(category: 'PLAIN_TEXT'))
-      end
+      MESSAGE_CATEGORIES = {
+        plain_text: 'PLAIN_TEXT',
+        plain_post: 'PLAIN_POST',
+        plain_image: 'PLAIN_IMAGE',
+        plain_data: 'PLAIN_DATA',
+        plain_sticker: 'PLAIN_STICKER',
+        plain_contact: 'PLAIN_CONTACT',
+        plain_audio: 'PLAIN_AUDIO',
+        plain_video: 'PLAIN_VIDEO',
+        plain_live: 'PLAIN_LIVE',
+        plain_location: 'PLAIN_LOCATION',
+        transfer_message: 'SYSTEM_ACCOUNT_SNAPSHOT',
+        app_card: 'APP_CARD',
+        app_button_group: 'APP_BUTTON_GROUP'
+      }.freeze
 
-      def plain_post(options)
-        base_message_params(options.merge(category: 'PLAIN_POST'))
-      end
-
-      def plain_image(options)
-        base_message_params(options.merge(category: 'PLAIN_IMAGE'))
-      end
-
-      def plain_data(options)
-        base_message_params(options.merge(category: 'PLAIN_DATA'))
-      end
-
-      def plain_sticker(options)
-        base_message_params(options.merge(category: 'PLAIN_STICKER'))
-      end
-
-      def plain_contact(options)
-        base_message_params(options.merge(category: 'PLAIN_CONTACT'))
-      end
-
-      def plain_audio(options)
-        base_message_params(options.merge(category: 'PLAIN_AUDIO'))
-      end
-
-      def plain_video(options)
-        base_message_params(options.merge(category: 'PLAIN_VIDEO'))
-      end
-
-      def plain_live(options)
-        base_message_params(options.merge(category: 'PLAIN_LIVE'))
-      end
-
-      def plain_location(options)
-        base_message_params(options.merge(category: 'PLAIN_LOCATION'))
-      end
-
-      def transfer_message(options)
-        base_message_params(options.merge(category: 'SYSTEM_ACCOUNT_SNAPSHOT'))
-      end
-
-      def app_card(options)
-        base_message_params(options.merge(category: 'APP_CARD'))
-      end
-
-      def app_button_group(options)
-        base_message_params(options.merge(category: 'APP_BUTTON_GROUP'))
+      MESSAGE_CATEGORIES.each do |method_name, category|
+        define_method(method_name) do |options|
+          base_message_params(options.merge(category:))
+        end
       end
 
       def recall_message_params(message_id, options)

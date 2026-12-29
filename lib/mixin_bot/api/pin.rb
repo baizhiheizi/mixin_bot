@@ -71,29 +71,15 @@ module MixinBot
       end
 
       def encrypt_pin(pin, iterator: nil, shared_key: nil)
-        sk = Support.presence(shared_key) || generate_shared_key_with_server
-        MixinBot.utils.encrypt_pin(pin, iterator:, shared_key: sk)
+        MixinBot::Pin::Cipher.encrypt_pin(config, pin, iterator:, shared_key:)
       end
 
       def decrypt_pin(msg)
-        MixinBot.utils.decrypt_pin msg, shared_key: generate_shared_key_with_server
+        MixinBot::Pin::Cipher.decrypt_pin(config, msg)
       end
 
       def generate_shared_key_with_server
-        if config.server_public_key.size == 32
-          MixinBot.utils.x25519(
-            config.session_private_key_curve25519,
-            config.server_public_key_curve25519
-          )
-        else
-          OpenSSL::PKey::RSA.new(config.session_private_key).decrypt(
-            config.server_public_key,
-            'rsa_padding_mode' => 'oaep',
-            'rsa_oaep_md' => 'sha256',
-            'rsa_mgf1_md' => 'sha256',
-            'oaep-label' => config.session_id.to_s
-          )
-        end
+        MixinBot::Pin::Cipher.generate_shared_key(config)
       end
     end
   end

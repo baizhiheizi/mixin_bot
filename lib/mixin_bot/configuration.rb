@@ -154,14 +154,7 @@ module MixinBot
     def session_private_key=(key)
       return if Support.blank?(key)
 
-      _private_key = decode_key key
-      @session_private_key =
-        if _private_key.size == 32
-          MixinBot.utils.ed25519_keypair(_private_key).last
-        else
-          _private_key
-        end
-
+      @session_private_key = expand_ed25519_key(key)
       @session_private_key_curve25519 = MixinBot.utils.ed25519_sk_to_curve25519(@session_private_key) if @session_private_key.size == 64
     end
 
@@ -199,13 +192,7 @@ module MixinBot
     def spend_key=(key)
       return if Support.blank?(key)
 
-      _private_key = decode_key key
-      @spend_key =
-        if _private_key.size == 32
-          MixinBot.utils.ed25519_keypair(_private_key).last
-        else
-          _private_key
-        end
+      @spend_key = expand_ed25519_key(key)
     end
 
     ##
@@ -219,13 +206,7 @@ module MixinBot
     def pin=(key)
       return if Support.blank?(key)
 
-      _private_key = decode_key key
-      @pin =
-        if _private_key.size == 32
-          MixinBot.utils.ed25519_keypair(_private_key).last
-        else
-          _private_key
-        end
+      @pin = expand_ed25519_key(key)
     end
 
     ##
@@ -302,6 +283,11 @@ module MixinBot
 
     def decode_key(key)
       MixinBot.utils.decode_key key
+    end
+
+    def expand_ed25519_key(key)
+      decoded = decode_key(key)
+      decoded.size == 32 ? MixinBot.utils.ed25519_keypair(decoded).last : decoded
     end
   end
 end

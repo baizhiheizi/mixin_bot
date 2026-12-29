@@ -80,34 +80,12 @@ module MixinBot
       alias blaze_async blaze
 
       def blaze_send_plain_text(connection, conversation_id:, recipient_id:, content:)
-        write_blaze_frame(
-          connection,
-          write_ws_message(
-            params: {
-              conversation_id:,
-              recipient_id:,
-              message_id: SecureRandom.uuid,
-              category: 'PLAIN_TEXT',
-              data_base64: MixinBot::Support::Base64.urlsafe_encode64(content.to_s, padding: false)
-            }
-          )
-        )
+        blaze_send_message(connection, conversation_id:, recipient_id:, category: 'PLAIN_TEXT', payload: content.to_s)
       end
 
       def blaze_send_recall_message(connection, conversation_id:, recipient_id:, message_id:)
-        data = { message_id: }.to_json
-        write_blaze_frame(
-          connection,
-          write_ws_message(
-            params: {
-              conversation_id:,
-              recipient_id:,
-              message_id: SecureRandom.uuid,
-              category: 'MESSAGE_RECALL',
-              data_base64: MixinBot::Support::Base64.urlsafe_encode64(data, padding: false)
-            }
-          )
-        )
+        blaze_send_message(connection, conversation_id:, recipient_id:, category: 'MESSAGE_RECALL',
+                                       payload: { message_id: }.to_json)
       end
 
       def blaze_send_post(connection, conversation_id:, recipient_id:, content:)
@@ -115,57 +93,30 @@ module MixinBot
       end
 
       def blaze_send_contact(connection, conversation_id:, recipient_id:, contact_id:)
-        data = { user_id: contact_id }.to_json
-        write_blaze_frame(
-          connection,
-          write_ws_message(
-            params: {
-              conversation_id:,
-              recipient_id:,
-              message_id: SecureRandom.uuid,
-              category: 'PLAIN_CONTACT',
-              data_base64: MixinBot::Support::Base64.urlsafe_encode64(data, padding: false)
-            }
-          )
-        )
+        blaze_send_message(connection, conversation_id:, recipient_id:, category: 'PLAIN_CONTACT',
+                                       payload: { user_id: contact_id }.to_json)
       end
 
       # mirrors the upstream APP_CARD fields
       def blaze_send_app_card(connection, conversation_id:, recipient_id:, title:, description:, action:, icon_url:, # rubocop:disable Metrics/ParameterLists
                               cover_url: nil, actions: nil)
-        data = { title:, description:, action:, icon_url:, cover_url:, actions: }.compact.to_json
-        write_blaze_frame(
-          connection,
-          write_ws_message(
-            params: {
-              conversation_id:,
-              recipient_id:,
-              message_id: SecureRandom.uuid,
-              category: 'APP_CARD',
-              data_base64: MixinBot::Support::Base64.urlsafe_encode64(data, padding: false)
-            }
-          )
-        )
+        payload = { title:, description:, action:, icon_url:, cover_url:, actions: }.compact.to_json
+        blaze_send_message(connection, conversation_id:, recipient_id:, category: 'APP_CARD', payload:)
       end
 
       def blaze_send_app_button(connection, conversation_id:, recipient_id:, label:, action:, color:)
-        data = [{ label:, action:, color: }].to_json
-        write_blaze_frame(
-          connection,
-          write_ws_message(
-            params: {
-              conversation_id:,
-              recipient_id:,
-              message_id: SecureRandom.uuid,
-              category: 'APP_BUTTON_GROUP',
-              data_base64: MixinBot::Support::Base64.urlsafe_encode64(data, padding: false)
-            }
-          )
-        )
+        blaze_send_message(connection, conversation_id:, recipient_id:, category: 'APP_BUTTON_GROUP',
+                                       payload: [{ label:, action:, color: }].to_json)
       end
 
       def blaze_send_group_app_button(connection, conversation_id:, recipient_id:, buttons:)
-        data = buttons.to_json
+        blaze_send_message(connection, conversation_id:, recipient_id:, category: 'APP_BUTTON_GROUP',
+                                       payload: buttons.to_json)
+      end
+
+      private
+
+      def blaze_send_message(connection, conversation_id:, recipient_id:, category:, payload:)
         write_blaze_frame(
           connection,
           write_ws_message(
@@ -173,14 +124,12 @@ module MixinBot
               conversation_id:,
               recipient_id:,
               message_id: SecureRandom.uuid,
-              category: 'APP_BUTTON_GROUP',
-              data_base64: MixinBot::Support::Base64.urlsafe_encode64(data, padding: false)
+              category:,
+              data_base64: MixinBot::Support::Base64.urlsafe_encode64(payload, padding: false)
             }
           )
         )
       end
-
-      private
 
       def write_blaze_frame(connection, bytes)
         require 'mixin_bot/blaze'

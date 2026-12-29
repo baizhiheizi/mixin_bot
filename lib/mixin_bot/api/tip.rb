@@ -5,55 +5,10 @@ require 'bigdecimal'
 module MixinBot
   class API
     module Tip
-      TIP_ACTIONS = %w[
-        TIP:VERIFY:
-        TIP:ADDRESS:ADD:
-        TIP:ADDRESS:REMOVE:
-        TIP:USER:DEACTIVATE:
-        TIP:EMERGENCY:CONTACT:CREATE:
-        TIP:EMERGENCY:CONTACT:READ:
-        TIP:EMERGENCY:CONTACT:REMOVE:
-        TIP:PHONE:NUMBER:UPDATE:
-        TIP:MULTISIG:REQUEST:SIGN:
-        TIP:MULTISIG:REQUEST:UNLOCK:
-        TIP:COLLECTIBLE:REQUEST:SIGN:
-        TIP:COLLECTIBLE:REQUEST:UNLOCK:
-        TIP:TRANSFER:CREATE:
-        TIP:WITHDRAW:
-        TIP:WITHDRAWAL:CREATE:
-        TIP:TRANSACTION:CREATE:
-        TIP:OAUTH:APPROVE:
-        TIP:PROVISIONING:UPDATE:
-        TIP:APP:OWNERSHIP:TRANSFER:
-        SEQUENCER:REGISTER:
-      ].freeze
+      TIP_ACTIONS = MixinBot::Pin::Cipher::TIP_ACTIONS
 
       def encrypt_tip_pin(pin, action, *params, iterator: nil, is_spend_private_sum: false)
-        raise ArgumentError, 'invalid action' unless TIP_ACTIONS.include? action
-
-        pin_key = MixinBot.utils.decode_key pin
-        raise ArgumentError, 'invalid pin key' if Support.blank?(pin_key)
-
-        msg = action + params.join
-
-        msg = Digest::SHA256.digest(msg) unless action == 'TIP:VERIFY:'
-
-        signature =
-          if is_spend_private_sum
-            unless pin_key.bytesize == 32 && pin_key == MixinBot.utils.scalar_from_bytes(pin_key).to_bytes(256)
-              raise ArgumentError, 'invalid canonical spend private key'
-            end
-
-            public_key = MixinBot.utils.shared_public_key(pin_key)
-            MixinBot.utils.sign_transaction_hash(msg, key: pin_key, public_key:)
-          else
-            signing_key = pin_key.bytesize == 32 ? MixinBot.utils.ed25519_keypair(pin_key).last : pin_key
-            raise ArgumentError, 'invalid pin key' unless signing_key.bytesize == 64
-
-            MixinBot.utils.ed25519_sign(msg, signing_key)
-          end
-
-        encrypt_pin signature, iterator:
+        MixinBot::Pin::Cipher.encrypt_tip_pin(config, pin, action, *params, iterator:, is_spend_private_sum:)
       end
 
       def get_tip_node(path, request_id: nil, access_token: nil)

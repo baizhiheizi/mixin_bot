@@ -39,13 +39,7 @@ module MixinBot
       exp_in = kwargs.delete(:exp_in) || 300
       scp = kwargs.delete(:scp) || 'FULL'
 
-      kwargs.compact!
-      body = ''
-      full_path = kwargs.empty? ? path : "#{path}?#{URI.encode_www_form(kwargs.sort_by { |k, _| k.to_s })}"
-
-      token = Support.presence(access_token) || sign_token('GET', full_path, body, exp_in:, scp:)
-      response = conn.get(full_path, headers: authorization_headers(token))
-      parse_response!(verb: 'GET', path: full_path, body:, response:)
+      fetch_get(path, query: kwargs, access_token:, exp_in:, scp:)
     end
 
     ##
@@ -58,16 +52,11 @@ module MixinBot
       exp_in = kwargs.delete(:exp_in) || 300
       scp = kwargs.delete(:scp) || 'FULL'
 
-      body =
-        if Support.present?(args)
-          args.to_json
-        else
-          kwargs.compact.to_json
-        end
-
-      token = Support.presence(access_token) || sign_token('POST', path, body, exp_in:, scp:)
-      response = conn.post(path, body, headers: authorization_headers(token))
-      parse_response!(verb: 'POST', path:, body:, response:)
+      if Support.present?(args)
+        fetch_post_array(path, args, access_token:, exp_in:, scp:)
+      else
+        fetch_post(path, body: kwargs, access_token:, exp_in:, scp:)
+      end
     end
 
     ##

@@ -44,16 +44,7 @@ module MixinBot
       bytes << MixinBot::UUID.new(hex: collection).packed
       bytes << token_bytes
 
-      md5 = Digest::MD5.new
-      md5.update bytes
-      digest = [md5.hexdigest].pack('H*')
-
-      digest.setbyte(6, (digest.getbyte(6) & 0x0f) | 0x30)
-      digest.setbyte(8, (digest.getbyte(8) & 0x3f) | 0x80)
-
-      hex = digest.unpack1('H*')
-
-      MixinBot::UUID.new(hex:).unpacked
+      MixinBot.utils.md5_uuid_v3(bytes)
     end
 
     def mark(*indexes)

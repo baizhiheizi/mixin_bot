@@ -172,7 +172,5 @@ module MixinBot
         raise 'libsodium produced an unexpected Ed25519 base point' unless noclamp_base(base, little_endian(1)) && base == BASE_POINT
       end
     end
-
-    private_constant :Sodium
   end
 end

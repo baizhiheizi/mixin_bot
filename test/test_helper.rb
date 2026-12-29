@@ -46,7 +46,11 @@ NFO_THRESHOLD = 5
 WebMock.enable!
 # The offline stub below replaces #sign_safe_transaction; the real one stays
 # reachable for the tests of it.
-SIGN_SAFE_TRANSACTION = MixinBot::API::Transaction.instance_method(:sign_safe_transaction)
+SIGN_SAFE_TRANSACTION = Object.new.tap do |signer|
+  def signer.bind_call(api, **)
+    MixinBot::Safe::TransactionSigner.sign_real(config: api.config, **)
+  end
+end
 AUTHORIZATION_DATA = MixinBot::API::Auth.instance_method(:authorization_data)
 if ENV['LIVE'].to_s == '1'
   WebMock.allow_net_connect!
@@ -72,15 +76,12 @@ else
   end)
 
   # Offline stubs omit UTXO + kernel data needed for real one-time-key signing.
-  MixinBot::API::Transaction.prepend(Module.new do
-    def sign_safe_transaction(**kwargs)
-      raw = kwargs[:raw]
-      txh = MixinBot.utils.decode_raw_transaction(raw)
-      n = (txh[:inputs] || []).size
-      txh[:signatures] = Array.new(n) { { 0 => '11' * 64 } }
-      MixinBot.utils.encode_raw_transaction(txh)
-    end
-  end)
+  MixinBot::Safe::TransactionSigner.default_signer = lambda do |raw:, **|
+    txh = MixinBot.utils.decode_raw_transaction(raw)
+    n = (txh[:inputs] || []).size
+    txh[:signatures] = Array.new(n) { { 0 => '11' * 64 } }
+    MixinBot.utils.encode_raw_transaction(txh)
+  end
 
   MixinApiStubs.register!
 

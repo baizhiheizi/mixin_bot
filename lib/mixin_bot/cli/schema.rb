@@ -6,10 +6,6 @@ module MixinBot
   # declarative command registry in {MixinBot::CLI}.
   #
   module CLISchema
-    MUTATING_COMMANDS = %w[
-      transfer legacy-transfer safetransfer authcode updatetip saferegister pay
-    ].freeze
-
     MUTATING_API_METHOD_PREFIXES = %w[
       create_ update_ delete_ send_ post_ authorize_ safe_register migrate_
       build_inscribe transfer_app upload_
