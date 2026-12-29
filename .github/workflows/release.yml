@@ -75,12 +75,12 @@ jobs:
 
       - name: Publish to RubyGems
         if: github.event_name == 'push' || inputs.dry_run != true
-        run: gem push mixin_bot-*.gem
+        run: gem push pkg/mixin_bot-*.gem
 
       - name: Create GitHub Release
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@v3
         with:
-          files: mixin_bot-*.gem
+          files: pkg/mixin_bot-*.gem
           body_path: release-notes.md
           generate_release_notes: false

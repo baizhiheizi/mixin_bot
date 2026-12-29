@@ -73,5 +73,12 @@ module MixinBot
     def grouped_api_methods
       api_callable_methods.group_by { |m| api_method_owner(m) }.sort_by { |k, _| k }
     end
+
+    def command?(name)
+      ENV.fetch('PATH', '').split(File::PATH_SEPARATOR).any? do |dir|
+        candidate = File.join(dir, name.to_s)
+        File.file?(candidate) && File.executable?(candidate)
+      end
+    end
   end
 end

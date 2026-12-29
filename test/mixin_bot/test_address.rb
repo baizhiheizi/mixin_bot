@@ -111,5 +111,33 @@ module MixinBot
 
       assert_equal 'Value passed not a valid Base58 String.', error.message
     end
+
+    def test_to_safe_recipient_defaults_amount_to_nil
+      mix_address = MixinBot::MixAddress.new(members: [TEST_UID], threshold: 1)
+
+      assert_equal(
+        {
+          members: [TEST_UID],
+          threshold: 1,
+          amount: nil,
+          mix_address: mix_address.address
+        },
+        mix_address.to_safe_recipient
+      )
+    end
+
+    def test_to_safe_recipient_accepts_amount_keyword
+      mix_address = MixinBot::MixAddress.new(members: [TEST_UID], threshold: 1)
+
+      assert_equal(
+        {
+          members: [TEST_UID],
+          threshold: 1,
+          amount: '1.25',
+          mix_address: mix_address.address
+        },
+        mix_address.to_safe_recipient(amount: '1.25')
+      )
+    end
   end
 end

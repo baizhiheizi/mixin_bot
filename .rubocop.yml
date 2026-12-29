@@ -68,9 +68,6 @@ Lint/FormatParameterMismatch:
 Lint/UnderscorePrefixedVariableName:
   Enabled: false
 
-Security/Eval:
-  Enabled: false
-
 Style/AsciiComments:
   Enabled: false
 

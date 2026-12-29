@@ -14,13 +14,15 @@ module MixinBot
     OPERATION_TYPE_USER_DEPOSIT = 3
     SOLANA_CHAIN_ID = '64692c23-8971-4cf4-84a7-4dd1271dd887'
 
+    @connection_mutex = Mutex.new
+
     class << self
       def connection(proxy: MixinBot.config.proxy_config, timeout: MixinBot.config.http_timeout)
         proxy_config = MixinBot::Proxy.parse(proxy)
         key = [proxy_config, timeout]
         return @connection if @connection && @connection_key == key
 
-        (@connection_mutex ||= Mutex.new).synchronize do
+        @connection_mutex.synchronize do
           return @connection if @connection && @connection_key == key
 
           conn_opts = { url: BASE_URI }

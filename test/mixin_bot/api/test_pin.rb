@@ -34,5 +34,31 @@ module MixinBot
 
       assert_equal expected_key, api.generate_shared_key_with_server
     end
+
+    def test_verify_pin_uses_instance_config_pin
+      session_kp = MixinBot.utils.ed25519_keypair
+      api = MixinBot::API.new(
+        app_id: TEST_UID_2,
+        session_id: SecureRandom.uuid,
+        session_private_key: session_kp[1].unpack1('H*'),
+        server_public_key: session_kp[0].unpack1('H*'),
+        pin: '654321'
+      )
+      captured_body = nil
+      WebMock.stub_request(:post, 'https://api.mixin.one/pin/verify').to_return do |req|
+        captured_body = JSON.parse(req.body)
+        {
+          status: 200,
+          headers: { 'Content-Type' => 'application/json' },
+          body: JSON.dump('data' => { 'pin' => 'verified' }, 'error' => nil)
+        }
+      end
+
+      api.verify_pin
+
+      refute_nil captured_body
+      decrypted = api.decrypt_pin(captured_body['pin'])
+      assert_equal '654321', decrypted.byteslice(0, 6)
+    end
   end
 end

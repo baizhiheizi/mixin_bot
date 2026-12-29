@@ -411,5 +411,31 @@ module MixinBot
       )
       assert_equal 'SUCCESS', r2['data'].first['state']
     end
+
+    def test_encrypted_message_helpers_do_not_mutate_options_hash
+      recipient_id = SecureRandom.uuid
+      sessions = make_sessions(recipient_id)
+      options = {
+        recipient_id:,
+        conversation_id: MixinBot.api.unique_uuid(recipient_id),
+        data: 'immutable',
+        sessions:
+      }.freeze
+
+      {
+        encrypted_text: 'ENCRYPTED_TEXT',
+        encrypted_post: 'ENCRYPTED_POST',
+        encrypted_image: 'ENCRYPTED_IMAGE',
+        encrypted_data: 'ENCRYPTED_DATA',
+        encrypted_sticker: 'ENCRYPTED_STICKER',
+        encrypted_contact: 'ENCRYPTED_CONTACT',
+        encrypted_audio: 'ENCRYPTED_AUDIO',
+        encrypted_video: 'ENCRYPTED_VIDEO'
+      }.each do |method_name, expected_category|
+        params = MixinBot.api.public_send(method_name, options)
+        assert_equal expected_category, params[:category]
+        refute options.key?(:category)
+      end
+    end
   end
 end

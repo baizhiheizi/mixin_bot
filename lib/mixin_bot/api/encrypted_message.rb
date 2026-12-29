@@ -1,46 +1,38 @@
-# frozen_string_literal: false
+# frozen_string_literal: true
 
 module MixinBot
   class API
     module EncryptedMessage
       def encrypted_text(options)
-        options.merge!(category: 'ENCRYPTED_TEXT')
-        base_encrypted_message_params(options)
+        base_encrypted_message_params(options.merge(category: 'ENCRYPTED_TEXT'))
       end
 
       def encrypted_post(options)
-        options.merge!(category: 'ENCRYPTED_POST')
-        base_encrypted_message_params(options)
+        base_encrypted_message_params(options.merge(category: 'ENCRYPTED_POST'))
       end
 
       def encrypted_image(options)
-        options.merge!(category: 'ENCRYPTED_IMAGE')
-        base_encrypted_message_params(options)
+        base_encrypted_message_params(options.merge(category: 'ENCRYPTED_IMAGE'))
       end
 
       def encrypted_data(options)
-        options.merge!(category: 'ENCRYPTED_DATA')
-        base_encrypted_message_params(options)
+        base_encrypted_message_params(options.merge(category: 'ENCRYPTED_DATA'))
       end
 
       def encrypted_sticker(options)
-        options.merge!(category: 'ENCRYPTED_STICKER')
-        base_encrypted_message_params(options)
+        base_encrypted_message_params(options.merge(category: 'ENCRYPTED_STICKER'))
       end
 
       def encrypted_contact(options)
-        options.merge!(category: 'ENCRYPTED_CONTACT')
-        base_encrypted_message_params(options)
+        base_encrypted_message_params(options.merge(category: 'ENCRYPTED_CONTACT'))
       end
 
       def encrypted_audio(options)
-        options.merge!(category: 'ENCRYPTED_AUDIO')
-        base_encrypted_message_params(options)
+        base_encrypted_message_params(options.merge(category: 'ENCRYPTED_AUDIO'))
       end
 
       def encrypted_video(options)
-        options.merge!(category: 'ENCRYPTED_VIDEO')
-        base_encrypted_message_params(options)
+        base_encrypted_message_params(options.merge(category: 'ENCRYPTED_VIDEO'))
       end
 
       # use HTTP to send message

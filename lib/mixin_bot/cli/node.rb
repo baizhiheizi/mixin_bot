@@ -1,18 +1,22 @@
 # frozen_string_literal: true
 
 require 'date'
+require 'open3'
+require_relative 'base'
 
 module MixinBot
   class NodeCLI < Thor
     # https://github.com/Shopify/cli-ui
     UI = ::CLI::UI
-    UI::StdoutRouter.enable
+    DEFAULT_NODE_RPC = '35.188.235.212:8239'
 
     desc 'listallnodes', 'List all mixin nodes'
+    option :node, type: :string, aliases: '-n', desc: 'node RPC address'
     def listallnodes
       return unless ensure_mixin_command_exist
 
-      o, e, _s = Open3.capture3('mixin -n 35.188.235.212:8239 listallnodes')
+      node = options[:node] || ENV.fetch('MIXIN_NODE_RPC', DEFAULT_NODE_RPC)
+      o, e, _s = Open3.capture3('mixin', '-n', node, 'listallnodes')
       log e unless e.empty?
       log o
     end
@@ -23,6 +27,7 @@ module MixinBot
     option :view, type: :string, required: true, aliases: '-v', desc: 'view key'
     option :address, type: :string, required: true, aliases: '-d', desc: 'address'
     def mint
+      UI::StdoutRouter.enable
       c = (Date.today - Date.new(2019, 2, 28)).to_i + 1
       distributions = []
       UI::Spinner.spin('Listing mint distributions') do |spinner|
@@ -88,15 +93,13 @@ module MixinBot
     end
 
     def command?(name)
-      `which #{name}`
-      $CHILD_STATUS.success?
+      CLIHelpers.command?(name)
     end
 
     def parse_mixin_cli_output(output)
       JSON.parse(output, symbolize_names: true)
-    rescue JSON::ParserError
-      # Mixin node CLI historically prints Ruby hash literals.
-      eval(output)
+    rescue JSON::ParserError => e
+      raise MixinBot::ArgumentError, "invalid mixin CLI JSON output: #{e.message}"
     end
 
     def log(obj)
