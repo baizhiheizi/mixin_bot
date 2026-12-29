@@ -108,7 +108,7 @@ module MixinBot
       @data['sign_safe_transaction'].each do |recorded|
         signed = SIGN_SAFE_TRANSACTION.bind_call(
           message_api,
-          raw: recorded['raw'], utxos: recorded['utxos'].map(&:with_indifferent_access),
+          raw: recorded['raw'], utxos: recorded['utxos'].map { |utxo| Support::IndifferentHash.from(utxo) },
           request: { 'views' => canonical_views(recorded) }, spend_key: recorded['spend_key']
         )
         assert_equal recorded['result'], signed, recorded['label']
@@ -127,7 +127,7 @@ module MixinBot
     def test_decrypt_message_outcomes
       @data['decrypt_cases'].each do |recorded|
         decrypt = -> { message_api.decrypt_message(recorded['data'], sk: unhex(recorded['sk']), si: recorded['si']) }
-        if recorded['result'].present?
+        if Support.present?(recorded['result'])
           assert_equal recorded['result'], decrypt.call
         else
           assert_raises(MixinBot::DecryptionError, recorded['label'], &decrypt)
@@ -256,7 +256,7 @@ module MixinBot
 
             SIGN_SAFE_TRANSACTION.bind_call(
               message_api,
-              raw: signed['raw'], utxos: signed['utxos'].map(&:with_indifferent_access),
+              raw: signed['raw'], utxos: signed['utxos'].map { |utxo| Support::IndifferentHash.from(utxo) },
               request: { 'views' => canonical_views(signed) }, spend_key: signed['spend_key']
             )
             with_singleton_methods(SecureRandom, random_bytes: seed_random_bytes) do

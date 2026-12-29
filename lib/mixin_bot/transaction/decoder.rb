@@ -29,7 +29,7 @@ module MixinBot
         raise ArgumentError, 'unsupported transaction version' unless supported_version
         raise ArgumentError, 'transaction is too large' if @tx.safe_wire? && raw.bytesize > @tx.max_extra_size
 
-        @tx.hash = SHA3::Digest::SHA3_256.hexdigest(raw) unless @tx.safe_wire?
+        @tx.hash = MixinBot.utils.sha3_256_hex(raw) unless @tx.safe_wire?
         @tx.asset = @buf.read(32).unpack1('H*')
 
         decode_inputs

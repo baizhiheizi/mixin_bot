@@ -17,7 +17,7 @@ module MixinBot
         offset = kwargs[:offset]
         state = kwargs[:state]
         access_token = kwargs[:access_token]
-        members = kwargs[:members].presence || [config.app_id]
+        members = Support.presence(kwargs[:members]) || [config.app_id]
         threshold = kwargs[:threshold] || members.length
 
         members_hash = MixinBot.utils.hash_members(members)
@@ -28,10 +28,10 @@ module MixinBot
           threshold:,
           limit:
         }
-        params[:offset] = offset if offset.present? && offset.to_i.positive?
-        params[:asset] = asset if asset.present?
-        params[:state] = state if state.present?
-        params[:order] = kwargs[:order] if kwargs[:order].present?
+        params[:offset] = offset if Support.present?(offset) && offset.to_i.positive?
+        params[:asset] = asset if Support.present?(asset)
+        params[:state] = state if Support.present?(state)
+        params[:order] = kwargs[:order] if Support.present?(kwargs[:order])
 
         client.get path, **params.compact, access_token:
       end

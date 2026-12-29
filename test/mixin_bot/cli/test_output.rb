@@ -1,12 +1,12 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require 'mixin_bot/cli'
 require 'json'
 
 module MixinBot
   class TestCLIOutput < Minitest::Test
     def setup
-      CLI::UI::StdoutRouter.enable
       @cli = CLI.new
     end
 
@@ -59,6 +59,14 @@ module MixinBot
       assert_equal 1, offset
       assert_equal 2, page.size
       assert_equal 'm2', page.first['name']
+    end
+
+    def test_write_pretty_and_plain_text_diagnostics
+      out = capture_io { @cli.send(:write_pretty, { 'a' => 1 }) }.first
+      assert_includes out, '"a" => 1'
+
+      assert_equal 'hello', @cli.send(:format_info, '{{x}} hello')
+      assert_equal 'Error: boom', @cli.send(:format_error, '{{x}} boom')
     end
 
     private

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require 'mixin_bot/cli'
 
 module MixinBot
   # Keeps the Markdown documentation consistent with the code: every relative

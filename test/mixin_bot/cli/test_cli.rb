@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require 'mixin_bot/cli'
 require 'json'
 require 'tmpdir'
 
@@ -9,7 +10,6 @@ module MixinBot
     KEYSTORE_PATH = File.expand_path('../../fixtures/keystore.json', __dir__)
 
     def setup
-      CLI::UI::StdoutRouter.enable
       @keystore_json = keystore_inline_json
     end
 
@@ -238,12 +238,9 @@ module MixinBot
     def capture_cli_exit(argv)
       status = 0
       capture_io do
-        CLI::UI::StdoutRouter.enable
-        begin
-          CLI.start(argv.dup, debug: true)
-        rescue SystemExit => e
-          status = e.status.to_i
-        end
+        CLI.start(argv.dup, debug: true)
+      rescue SystemExit => e
+        status = e.status.to_i
       end => captured
       out = captured[0]
       err = captured[1]

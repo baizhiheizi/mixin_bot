@@ -18,13 +18,13 @@ module MixinBot
         access_token = kwargs[:access_token]
 
         path = '/multisigs/outputs'
-        params = {
+        params = Support.compact_blank(
           limit:,
           offset:,
           state:,
           members: members_hash,
           threshold:
-        }.compact_blank
+        )
 
         client.get path, **params, access_token:
       end

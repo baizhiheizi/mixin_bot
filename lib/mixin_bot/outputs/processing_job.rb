@@ -43,7 +43,7 @@ module MixinBot
         # reason to spend the default bot's credentials on it.
         def api_for(receipt)
           app_id = receipt.respond_to?(:bot_app_id) ? receipt.bot_app_id : nil
-          return MixinBot.api if app_id.blank?
+          return MixinBot.api if Support.blank?(app_id)
 
           MixinBot.bot_by_app_id(app_id) ||
             raise(MixinBot::NotFoundError, "no bot registered for app_id #{app_id}")

@@ -68,11 +68,11 @@ module MixinBot
       # @raise [MixinBot::MultisigSigningIncompleteError] if +require_signed+ is set and the threshold is not met
       def create_safe_multisig_transfer(**kwargs)
         utxos = kwargs[:utxos]
-        raise ArgumentError, 'utxos must be array' if utxos.present? && !utxos.is_a?(Array)
+        raise ArgumentError, 'utxos must be array' if Support.present?(utxos) && !utxos.is_a?(Array)
 
         receivers = build_safe_multisig_receivers(kwargs)
-        asset_id = utxos.present? ? utxo_value(utxos.first, 'asset_id') : kwargs[:asset_id]
-        raise ArgumentError, 'utxos or asset_id required' if utxos.blank? && asset_id.blank?
+        asset_id = Support.present?(utxos) ? utxo_value(utxos.first, 'asset_id') : kwargs[:asset_id]
+        raise ArgumentError, 'utxos or asset_id required' if Support.blank?(utxos) && Support.blank?(asset_id)
 
         request_id = kwargs[:request_id] || kwargs[:trace_id] || SecureRandom.uuid
         memo = kwargs[:memo] || kwargs[:extra] || ''
@@ -122,8 +122,8 @@ module MixinBot
       # @return [String] hex-encoded unsigned Safe transaction
       def create_multisig_raw_tx(_asset_id:, senders:, receivers:, threshold:, inputs:, amount:, trace_id:,
                                  extra: '')
-        raise ArgumentError, 'senders should be a non-empty array' unless senders.is_a?(Array) && senders.present?
-        raise ArgumentError, 'receivers should be a non-empty array' unless receivers.is_a?(Array) && receivers.present?
+        raise ArgumentError, 'senders should be a non-empty array' unless senders.is_a?(Array) && Support.present?(senders)
+        raise ArgumentError, 'receivers should be a non-empty array' unless receivers.is_a?(Array) && Support.present?(receivers)
         raise ArgumentError, 'threshold must be a positive integer' unless threshold.is_a?(Integer) && threshold.positive?
         raise ArgumentError, 'threshold cannot exceed receivers' if threshold > receivers.length
 
@@ -142,7 +142,7 @@ module MixinBot
       private
 
       def build_safe_multisig_receivers(kwargs)
-        if kwargs[:receivers].present?
+        if Support.present?(kwargs[:receivers])
           receivers = kwargs[:receivers]
           receivers = [receivers] if receivers.is_a?(Hash)
           raise ArgumentError, 'receivers must be an array' unless receivers.is_a?(Array)
@@ -150,7 +150,7 @@ module MixinBot
           result = receivers.map do |receiver|
             raise ArgumentError, 'receiver must be a hash' unless receiver.is_a?(Hash)
 
-            receiver.with_indifferent_access.slice(*%w[members threshold amount destination tag])
+            Support::IndifferentHash.from(receiver).slice(*%w[members threshold amount destination tag])
           end
           raise ArgumentError, 'receivers required' if result.empty?
 
@@ -158,8 +158,8 @@ module MixinBot
         end
 
         members = [kwargs[:members]].flatten.compact
-        raise ArgumentError, 'members required' if members.blank?
-        raise ArgumentError, 'amount required' if kwargs[:amount].blank?
+        raise ArgumentError, 'members required' if Support.blank?(members)
+        raise ArgumentError, 'amount required' if Support.blank?(kwargs[:amount])
 
         [{
           members:,
@@ -179,13 +179,13 @@ module MixinBot
 
       def multisig_signed_by_member?(request)
         member_id = config.app_id.to_s
-        return false if member_id.blank?
+        return false if Support.blank?(member_id)
 
         Array(request['signers']).any? { |signer| signer.to_s.casecmp?(member_id) }
       end
 
       def multisig_utxos?(utxos)
-        return false if utxos.blank?
+        return false if Support.blank?(utxos)
 
         receivers = utxo_value(utxos.first, 'receivers')
         Array(receivers).size > 1
@@ -211,12 +211,12 @@ module MixinBot
         item = item.to_h if item.is_a?(MixinBot::Models::ApiEnvelope)
         return unless item.is_a?(Hash)
 
-        MixinBot::Models::SafeMultisigRequest.new(item.with_indifferent_access)
+        MixinBot::Models::SafeMultisigRequest.new(Support::IndifferentHash.from(item))
       end
 
       def safe_multisig_payload_hash(raw, request_id: nil)
         hex = raw.to_s
-        raise MixinBot::MultisigRequestMismatchError, "missing transaction payload for #{request_id}" if hex.blank?
+        raise MixinBot::MultisigRequestMismatchError, "missing transaction payload for #{request_id}" if Support.blank?(hex)
 
         begin
           MixinBot::Transaction.new(hex:).decode.hash
@@ -228,7 +228,7 @@ module MixinBot
 
       def verify_multisig_request_id!(request, request_id:, label: 'multisig request')
         returned_id = request['request_id']
-        return if returned_id.present? && returned_id.to_s.casecmp?(request_id.to_s)
+        return if Support.present?(returned_id) && returned_id.to_s.casecmp?(request_id.to_s)
 
         raise MixinBot::MultisigRequestMismatchError,
               "#{label} #{request_id} request_id mismatch: expected #{request_id}, got #{returned_id.inspect}"
@@ -251,7 +251,7 @@ module MixinBot
         end
 
         declared_hash = request['transaction_hash']
-        if declared_hash.present? && !declared_hash.to_s.casecmp?(expected_hash)
+        if Support.present?(declared_hash) && !declared_hash.to_s.casecmp?(expected_hash)
           raise MixinBot::MultisigRequestMismatchError,
                 "multisig request #{request_id} transaction_hash mismatch: " \
                 "expected #{expected_hash}, got #{declared_hash}"
@@ -271,14 +271,14 @@ module MixinBot
         verify_multisig_request_id!(request, request_id:, label: 'signed multisig request')
 
         declared_hash = request['transaction_hash']
-        if declared_hash.present? && !declared_hash.to_s.casecmp?(expected_hash)
+        if Support.present?(declared_hash) && !declared_hash.to_s.casecmp?(expected_hash)
           raise MixinBot::MultisigRequestMismatchError,
                 "signed multisig request #{request_id} transaction_hash mismatch: " \
                 "expected #{expected_hash}, got #{declared_hash.inspect}"
         end
 
         returned_raw = request['raw_transaction']
-        return expected_hash if returned_raw.blank?
+        return expected_hash if Support.blank?(returned_raw)
 
         returned_hash = safe_multisig_payload_hash(returned_raw, request_id:)
         return expected_hash if returned_hash.casecmp?(expected_hash)
@@ -290,8 +290,8 @@ module MixinBot
       def verify_safe_transaction_request!(request, raw:, request_id:)
         raise MixinBot::MultisigRequestMismatchError, "missing transaction request #{request_id}" unless request
 
-        request = request.with_indifferent_access if request.is_a?(Hash)
-        if request['revoked_by'].present?
+        request = Support::IndifferentHash.from(request) if request.is_a?(Hash)
+        if Support.present?(request['revoked_by'])
           raise MixinBot::MultisigRequestRevokedError,
                 "transaction request #{request_id} was revoked by #{request['revoked_by']}"
         end
@@ -306,7 +306,7 @@ module MixinBot
         end
 
         declared_hash = request['transaction_hash']
-        if declared_hash.present? && !declared_hash.to_s.casecmp?(expected_hash)
+        if Support.present?(declared_hash) && !declared_hash.to_s.casecmp?(expected_hash)
           raise MixinBot::MultisigRequestMismatchError,
                 "transaction request #{request_id} transaction_hash mismatch: " \
                 "expected #{expected_hash}, got #{declared_hash}"
@@ -318,21 +318,21 @@ module MixinBot
       def verify_safe_sign_request!(raw:, request:)
         return unless request.respond_to?(:[])
 
-        request = request.with_indifferent_access if request.is_a?(Hash)
-        if request['revoked_by'].present?
+        request = Support::IndifferentHash.from(request) if request.is_a?(Hash)
+        if Support.present?(request['revoked_by'])
           raise MixinBot::MultisigRequestRevokedError,
                 "transaction request was revoked by #{request['revoked_by']}"
         end
 
         expected_hash = safe_multisig_payload_hash(raw, request_id: request['request_id'])
         declared_hash = request['transaction_hash']
-        if declared_hash.present? && !declared_hash.to_s.casecmp?(expected_hash)
+        if Support.present?(declared_hash) && !declared_hash.to_s.casecmp?(expected_hash)
           raise MixinBot::MultisigRequestMismatchError,
                 "transaction request transaction_hash mismatch: expected #{expected_hash}, got #{declared_hash}"
         end
 
         returned_raw = request['raw_transaction']
-        return if returned_raw.blank?
+        return if Support.blank?(returned_raw)
 
         returned_hash = safe_multisig_payload_hash(returned_raw, request_id: request['request_id'])
         return if returned_hash.casecmp?(expected_hash)

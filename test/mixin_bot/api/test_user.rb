@@ -30,7 +30,7 @@ module MixinBot
       r = MixinBot.api.create_user 'Bot User'
 
       assert_equal 'Bot User', r['data']['full_name']
-      assert r[:private_key].present?
+      assert Support.present?(r[:private_key])
       assert_requested :post, %r{api\.mixin\.one/users\z}
     end
 

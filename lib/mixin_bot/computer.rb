@@ -123,7 +123,7 @@ module MixinBot
         extra = user_id_to_bytes(uid)
         extra += MixinBot::UUID.new(hex: cid).packed
         extra += [skip_process ? 1 : 0].pack('C')
-        extra += MixinBot::UUID.new(hex: fid).packed if fid.present?
+        extra += MixinBot::UUID.new(hex: fid).packed if MixinBot::Support.present?(fid)
         extra
       end
 

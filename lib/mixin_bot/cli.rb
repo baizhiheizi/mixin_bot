@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
-require 'awesome_print'
-require 'cli/ui'
+require_relative '../mixin_bot'
 require 'thor'
 require 'yaml'
 require 'json'
@@ -15,8 +14,6 @@ module MixinBot
   class CLI < Thor
     include CLIHelpers
     include CLIOutput
-
-    UI = ::CLI::UI
 
     class_option :apihost, type: :string, aliases: '-a', default: 'api.mixin.one', desc: 'Specify mixin api host'
     class_option :proxy, type: :string, desc: 'HTTP/HTTPS proxy URL (e.g. http://127.0.0.1:7890)'
@@ -41,10 +38,10 @@ module MixinBot
     private
 
     def setup_api_instance!
-      MixinBot.config.api_host = options[:apihost] if options[:apihost].present?
-      MixinBot.config.proxy = options[:proxy] if options[:proxy].present?
+      MixinBot.config.api_host = options[:apihost] if Support.present?(options[:apihost])
+      MixinBot.config.proxy = options[:proxy] if Support.present?(options[:proxy])
 
-      if options[:keystore].blank?
+      if Support.blank?(options[:keystore])
         @api_instance = MixinBot::API.new
         return @api_instance
       end
@@ -86,15 +83,15 @@ module MixinBot
         spend_key: store['spend_key'],
         client_secret: store['client_secret'],
         pin: store['pin'],
-        api_host: options[:apihost].presence || store['api_host'],
-        proxy: options[:proxy].presence || store['proxy'].presence || MixinBot.config.proxy
+        api_host: Support.presence(options[:apihost]) || store['api_host'],
+        proxy: Support.presence(options[:proxy]) || Support.presence(store['proxy']) || MixinBot.config.proxy
       }.compact
 
       MixinBot::API.new(**attrs)
     end
 
     def parse_json_data(json_string, label: 'data')
-      return {} if json_string.blank?
+      return {} if Support.blank?(json_string)
 
       parsed = JSON.parse(json_string)
       abort_with_error("#{label} must be a JSON object", kind: :invalid_args) unless parsed.is_a?(Hash)

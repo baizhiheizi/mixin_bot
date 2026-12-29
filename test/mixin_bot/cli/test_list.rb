@@ -1,14 +1,11 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require 'mixin_bot/cli'
 require 'json'
 
 module MixinBot
   class TestCLIList < Minitest::Test
-    def setup
-      CLI::UI::StdoutRouter.enable
-    end
-
     def test_list_json_pagination
       body = capture_cli_json(%w[list -o json --limit 3 --offset 0])
       data = body['data']
@@ -42,12 +39,9 @@ module MixinBot
     def capture_cli_exit(argv)
       status = 0
       capture_io do
-        CLI::UI::StdoutRouter.enable
-        begin
-          CLI.start(argv.dup, debug: true)
-        rescue SystemExit => e
-          status = e.status.to_i
-        end
+        CLI.start(argv.dup, debug: true)
+      rescue SystemExit => e
+        status = e.status.to_i
       end => captured
       [captured[0], captured[1], status]
     end

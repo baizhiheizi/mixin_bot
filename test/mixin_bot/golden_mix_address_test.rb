@@ -36,7 +36,9 @@ module MixinBot
         h = MixinBot.utils.parse_mix_address(mix)
         assert_equal ma.threshold, h[:threshold]
         assert_equal (ma.uuid_members + ma.xin_members), h[:members]
-        assert_equal mix, MixinBot.utils.build_mix_address(members: h[:members], threshold: h[:threshold]) if ma.uuid_members.present?
+        if Support.present?(ma.uuid_members)
+          assert_equal mix, MixinBot.utils.build_mix_address(members: h[:members], threshold: h[:threshold])
+        end
       end
     end
   end

@@ -129,7 +129,7 @@ module MixinBot
     private
 
     def invoice_address(payload)
-      checksum = SHA3::Digest::SHA3_256.digest(MixinBot::Invoice::INVOICE_PREFIX + payload)[0...4]
+      checksum = MixinBot.utils.sha3_256(MixinBot::Invoice::INVOICE_PREFIX + payload)[0...4]
       MixinBot::Invoice::INVOICE_PREFIX + Base64.urlsafe_encode64(payload + checksum, padding: false)
     end
   end

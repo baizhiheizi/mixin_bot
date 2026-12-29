@@ -145,5 +145,17 @@ module MVM
       MixinBot.config.debug = prev_debug
       MixinBot.config.http_timeout = prev_timeout
     end
+
+    def test_registry_decode_users_returns_indifferent_hash
+      member = 'eb15555b-fc93-3b2c-a899-5a87d29422ec'
+      payload = [1].pack('n') + MixinBot::UUID.new(hex: member).packed + [1].pack('n')
+      group = MVM::Registry.decode_users(payload)
+
+      assert_instance_of MixinBot::Support::IndifferentHash, group
+      assert_equal [member], group['members']
+      assert_equal [member], group[:members]
+      assert_equal 1, group['threshold']
+      assert_equal 1, group[:threshold]
+    end
   end
 end

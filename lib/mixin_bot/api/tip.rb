@@ -32,7 +32,7 @@ module MixinBot
         raise ArgumentError, 'invalid action' unless TIP_ACTIONS.include? action
 
         pin_key = MixinBot.utils.decode_key pin
-        raise ArgumentError, 'invalid pin key' if pin_key.blank?
+        raise ArgumentError, 'invalid pin key' if Support.blank?(pin_key)
 
         msg = action + params.join
 
@@ -58,7 +58,7 @@ module MixinBot
 
       def get_tip_node(path, request_id: nil, access_token: nil)
         url = format('/external/tip/%<path>s', path:)
-        if request_id.present?
+        if Support.present?(request_id)
           client.fetch_get url, access_token: access_token || ''
         else
           client.get url, access_token: access_token || ''

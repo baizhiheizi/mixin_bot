@@ -113,7 +113,7 @@ module MixinBot
         seen_ids = Set.new
         original = messages.map do |options|
           message = options.to_h.transform_keys(&:to_sym)
-          raise ArgumentError, 'recipient_id is required' if message[:recipient_id].blank?
+          raise ArgumentError, 'recipient_id is required' if Support.blank?(message[:recipient_id])
 
           message[:message_id] ||= SecureRandom.uuid
           raise ArgumentError, "duplicate message_id #{message[:message_id]}" unless seen_ids.add?(message[:message_id])
@@ -167,7 +167,7 @@ module MixinBot
         return nil unless sessions.all?(Hash)
         return nil if sessions.empty?
 
-        sessions.map(&:stringify_keys)
+        sessions.map { |session| Support.stringify_keys(session) }
       end
 
       # Fetch sessions for the given recipients and write them to the store.
@@ -178,17 +178,18 @@ module MixinBot
         response = fetch_user_sessions(recipient_ids, **kwargs.slice(:access_token, :exp_in, :scp))
         grouped = {}
         Array(response['data']).each do |session|
-          owner = session['user_id'].presence
-          owner = recipient_ids.first if owner.blank? && recipient_ids.one?
-          (grouped[owner] ||= []) << session if owner.present?
+          owner = Support.presence(session['user_id'])
+          owner = recipient_ids.first if Support.blank?(owner) && recipient_ids.one?
+          (grouped[owner] ||= []) << session if Support.present?(owner)
         end
 
         recipient_ids.each_with_object({}) do |recipient_id, resolved|
           sessions = grouped[recipient_id]
-          raise ArgumentError, "no sessions found for recipient #{recipient_id}" if sessions.blank?
+          raise ArgumentError, "no sessions found for recipient #{recipient_id}" if Support.blank?(sessions)
 
-          store.store recipient_id, sessions.map(&:stringify_keys)
-          resolved[recipient_id] = sessions.map(&:stringify_keys)
+          normalized = sessions.map { |session| Support.stringify_keys(session) }
+          store.store recipient_id, normalized
+          resolved[recipient_id] = normalized
         end
       end
 

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require 'mixin_bot/cli'
 require 'open3'
 require 'rbconfig'
 require 'tmpdir'
@@ -75,16 +76,19 @@ module MixinBot
       end
     end
 
-    def test_requiring_cli_does_not_enable_stdout_router
+    def test_requiring_cli_does_not_load_cli_ui_or_awesome_print
       stdout, stderr, status = Open3.capture3(
         RbConfig.ruby,
         '-Ilib',
         '-e',
-        "require 'mixin_bot'; print CLI::UI::StdoutRouter.enabled?"
+        <<~RUBY
+          require 'mixin_bot/cli'
+          print [defined?(CLI::UI), defined?(AwesomePrint)].map(&:to_s).join(',')
+        RUBY
       )
 
       assert status.success?, "subprocess failed: #{stderr}"
-      assert_equal 'false', stdout
+      assert_equal ',', stdout
     end
 
     def test_dead_invoke_utils_removed_from_cli

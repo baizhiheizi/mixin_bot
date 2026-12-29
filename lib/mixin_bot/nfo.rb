@@ -18,17 +18,17 @@ module MixinBot
       @chain = kwargs[:chain] || NFT_MEMO_DEFAULT_CHAIN
       @nm_class = kwargs[:nm_class] || NFT_MEMO_DEFAULT_CLASS
       @collection = kwargs[:collection] || NULL_UUID
-      @token = kwargs[:token].presence&.to_i
+      @token = Support.presence(kwargs[:token])&.to_i
       @extra = kwargs[:extra]
       @memo = kwargs[:memo]
       @hex = kwargs[:hex]
     end
 
     def mint_memo
-      raise MixinBot::InvalidNfoFormatError, 'token is required' if token.blank?
-      raise MixinBot::InvalidNfoFormatError, 'extra must be 256-bit string' if extra.blank? || extra.size != 64
+      raise MixinBot::InvalidNfoFormatError, 'token is required' if Support.blank?(token)
+      raise MixinBot::InvalidNfoFormatError, 'extra must be 256-bit string' if Support.blank?(extra) || extra.size != 64
 
-      @collection = NULL_UUID if collection.blank?
+      @collection = NULL_UUID if Support.blank?(collection)
       @chain = NFT_MEMO_DEFAULT_CHAIN
       @nm_class = NFT_MEMO_DEFAULT_CLASS
       mark 0
@@ -111,16 +111,16 @@ module MixinBot
 
     def decode
       @raw =
-        if memo.present?
+        if Support.present?(memo)
           Base64.urlsafe_decode64 memo
-        elsif hex.present?
+        elsif Support.present?(hex)
           [hex].pack('H*')
         else
           raise InvalidNfoFormatError, 'memo or hex is required'
         end
 
-      @hex = raw.unpack1('H*') if hex.blank?
-      @memo = Base64.urlsafe_encode64 raw, padding: false if memo.blank?
+      @hex = raw.unpack1('H*') if Support.blank?(hex)
+      @memo = Base64.urlsafe_encode64 raw, padding: false if Support.blank?(memo)
 
       decode_bytes
       self
@@ -176,7 +176,7 @@ module MixinBot
       }
 
       hash.each do |key, value|
-        hash.delete key if value.blank?
+        hash.delete key if Support.blank?(value)
       end
 
       hash

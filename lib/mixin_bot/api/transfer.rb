@@ -83,7 +83,7 @@ module MixinBot
       #   )
       #
       def create_transfer(pin = nil, **kwargs)
-        if pin.is_a?(String) && kwargs[:opponent_id].present?
+        if pin.is_a?(String) && Support.present?(kwargs[:opponent_id])
           create_legacy_transfer(pin, **kwargs)
         else
           create_safe_transfer(**(pin.is_a?(Hash) ? pin : kwargs))
@@ -107,23 +107,23 @@ module MixinBot
 
       def create_safe_transfer(**kwargs)
         utxos = kwargs[:utxos]
-        raise ArgumentError, 'utxos must be array' if utxos.present? && !utxos.is_a?(Array)
+        raise ArgumentError, 'utxos must be array' if Support.present?(utxos) && !utxos.is_a?(Array)
 
         asset_id =
-          if utxos.present?
+          if Support.present?(utxos)
             utxos.first['asset_id']
           else
             kwargs[:asset_id]
           end
 
-        raise ArgumentError, 'utxos or asset_id required' if utxos.blank? && asset_id.blank?
+        raise ArgumentError, 'utxos or asset_id required' if Support.blank?(utxos) && Support.blank?(asset_id)
 
-        raise ArgumentError, 'amount required' if kwargs[:amount].blank?
+        raise ArgumentError, 'amount required' if Support.blank?(kwargs[:amount])
 
         amount = MixinBot.utils.safe_amount(kwargs[:amount]).to_d
 
         members = [kwargs[:members]].flatten.compact
-        raise ArgumentError, 'members required' if members.blank?
+        raise ArgumentError, 'members required' if Support.blank?(members)
 
         threshold = kwargs[:threshold] || members.length
         request_id = kwargs[:request_id] || kwargs[:trace_id] || SecureRandom.uuid

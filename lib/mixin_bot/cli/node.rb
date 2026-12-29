@@ -2,13 +2,18 @@
 
 require 'date'
 require 'open3'
+require 'pp'
 require_relative 'base'
 
 module MixinBot
   class NodeCLI < Thor
-    # https://github.com/Shopify/cli-ui
-    UI = ::CLI::UI
     DEFAULT_NODE_RPC = '35.188.235.212:8239'
+
+    class StatusReporter
+      def update_title(message)
+        warn message
+      end
+    end
 
     desc 'listallnodes', 'List all mixin nodes'
     option :node, type: :string, aliases: '-n', desc: 'node RPC address'
@@ -27,10 +32,9 @@ module MixinBot
     option :view, type: :string, required: true, aliases: '-v', desc: 'view key'
     option :address, type: :string, required: true, aliases: '-d', desc: 'address'
     def mint
-      UI::StdoutRouter.enable
       c = (Date.today - Date.new(2019, 2, 28)).to_i + 1
       distributions = []
-      UI::Spinner.spin('Listing mint distributions') do |spinner|
+      with_status('Listing mint distributions') do |spinner|
         o, _e, _s = Open3.capture3(
           'mixin',
           '-n',
@@ -44,13 +48,13 @@ module MixinBot
       end
 
       tx = ''
-      UI::Spinner.spin('Finding transaction') do |spinner|
+      with_status('Finding transaction') do |spinner|
         index = distributions.index(&->(d) { d[:batch] == options[:batch] })
         tx = distributions[index][:transaction]
         spinner.update_title "Transaction hash found: #{tx}"
       end
 
-      UI::Spinner.spin('Fetching transaction') do |spinner|
+      with_status('Fetching transaction') do |spinner|
         o, _e, _s = Open3.capture3(
           'mixin',
           '-n',
@@ -65,7 +69,7 @@ module MixinBot
 
       tx[:outputs].each_with_index do |output, index|
         address = ''
-        UI::Spinner.spin("Checking output index: #{index}") do |spinner|
+        with_status("Checking output index: #{index}") do |spinner|
           o, _e, _s = Open3.capture3(
             'mixin',
             'decryptghostkey',
@@ -85,11 +89,16 @@ module MixinBot
 
     private
 
+    def with_status(title)
+      warn "#{title}..."
+      yield StatusReporter.new
+    end
+
     def ensure_mixin_command_exist
       return true if command?('mixin')
 
-      log UI.fmt '{{x}} `mixin` command is not valid!'
-      log UI.fmt 'Please install mixin software and provide a executable `mixin` command'
+      warn 'Error: `mixin` command is not valid!'
+      warn 'Please install mixin software and provide an executable `mixin` command'
     end
 
     def command?(name)
@@ -107,7 +116,7 @@ module MixinBot
         if obj.is_a? String
           puts obj
         else
-          ap obj
+          puts PP.pp(obj, +'')
         end
       else
         puts obj.inspect

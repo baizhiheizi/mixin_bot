@@ -6,7 +6,7 @@ module MixinBot
       RSA_HEADER = '-----BEGIN RSA PRIVATE KEY-----'
 
       def decode_key(key)
-        return if key.blank?
+        return if Support.blank?(key)
 
         # Sniff text formats against whitespace-free copies so keys copied out
         # of hand-crafted keystores (stray spaces, wrapped lines, trailing

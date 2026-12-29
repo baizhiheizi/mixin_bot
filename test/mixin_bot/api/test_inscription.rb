@@ -46,7 +46,7 @@ module MixinBot
       result = MixinBot.api.collectibles(members: [TEST_UID])
       assert_kind_of Array, result
       refute_empty result, 'expected at least one inscription-bearing UTXO from the stub'
-      assert(result.all? { |u| u['inscription_hash'].present? },
+      assert(result.all? { |u| Support.present?(u['inscription_hash']) },
              'expected every entry in the filtered list to carry inscription_hash')
     end
 

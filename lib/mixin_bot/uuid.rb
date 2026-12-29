@@ -67,8 +67,8 @@ module MixinBot
       @hex = args[:hex]
       @raw = args[:raw]
 
-      raise MixinBot::InvalidUuidFormatError if raw.present? && raw.size != 16
-      raise MixinBot::InvalidUuidFormatError if hex.present? && hex.delete('-').size != 32
+      raise MixinBot::InvalidUuidFormatError if Support.present?(raw) && raw.size != 16
+      raise MixinBot::InvalidUuidFormatError if Support.present?(hex) && hex.delete('-').size != 32
     end
 
     ##
@@ -82,9 +82,9 @@ module MixinBot
     #   # => 16-byte binary string
     #
     def packed
-      if raw.present?
+      if Support.present?(raw)
         raw
-      elsif hex.present?
+      elsif Support.present?(hex)
         [hex.delete('-')].pack('H*')
       end
     end
@@ -101,9 +101,9 @@ module MixinBot
     #
     def unpacked
       _hex =
-        if hex.present?
+        if Support.present?(hex)
           hex.delete('-')
-        elsif raw.present?
+        elsif Support.present?(raw)
           raw.unpack1('H*')
         end
 

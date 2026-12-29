@@ -43,7 +43,7 @@ module MixinBot
       body = ''
       full_path = kwargs.empty? ? path : "#{path}?#{URI.encode_www_form(kwargs.sort_by { |k, _| k.to_s })}"
 
-      token = access_token.presence || sign_token('GET', full_path, body, exp_in:, scp:)
+      token = Support.presence(access_token) || sign_token('GET', full_path, body, exp_in:, scp:)
       response = conn.get(full_path, nil, authorization_headers(token))
       parse_response!(verb: 'GET', path: full_path, body:, response:)
     end
@@ -59,13 +59,13 @@ module MixinBot
       scp = kwargs.delete(:scp) || 'FULL'
 
       body =
-        if args.present?
+        if Support.present?(args)
           args.to_json
         else
           kwargs.compact.to_json
         end
 
-      token = access_token.presence || sign_token('POST', path, body, exp_in:, scp:)
+      token = Support.presence(access_token) || sign_token('POST', path, body, exp_in:, scp:)
       response = conn.post(path, body, authorization_headers(token))
       parse_response!(verb: 'POST', path:, body:, response:)
     end
@@ -78,7 +78,7 @@ module MixinBot
       q.compact!
       body = ''
       full_path = q.empty? ? path : "#{path}?#{URI.encode_www_form(q.sort_by { |k, _| k.to_s })}"
-      token = access_token.presence || sign_token('GET', full_path, body, exp_in:, scp:)
+      token = Support.presence(access_token) || sign_token('GET', full_path, body, exp_in:, scp:)
       response = conn.get(full_path, nil, authorization_headers(token))
       parse_response!(verb: 'GET', path: full_path, body:, response:)
     end
@@ -88,7 +88,7 @@ module MixinBot
     #
     def fetch_post(path, body:, access_token: nil, exp_in: 300, scp: 'FULL')
       payload = body.is_a?(String) ? body : body.compact.to_json
-      token = access_token.presence || sign_token('POST', path, payload, exp_in:, scp:)
+      token = Support.presence(access_token) || sign_token('POST', path, payload, exp_in:, scp:)
       response = conn.post(path, payload, authorization_headers(token))
       parse_response!(verb: 'POST', path:, body: payload, response:)
     end
@@ -98,7 +98,7 @@ module MixinBot
     #
     def fetch_post_array(path, array_body, access_token: nil, exp_in: 300, scp: 'FULL')
       payload = array_body.to_json
-      token = access_token.presence || sign_token('POST', path, payload, exp_in:, scp:)
+      token = Support.presence(access_token) || sign_token('POST', path, payload, exp_in:, scp:)
       response = conn.post(path, payload, authorization_headers(token))
       parse_response!(verb: 'POST', path:, body: payload, response:)
     end
@@ -131,7 +131,7 @@ module MixinBot
     end
 
     def authorization_headers(token)
-      return {} if token.blank?
+      return {} if Support.blank?(token)
 
       { Authorization: format('Bearer %<access_token>s', access_token: token) }
     end
@@ -153,7 +153,7 @@ module MixinBot
       result = response.body
       result = {} unless result.is_a?(Hash)
 
-      if result['error'].blank?
+      if Support.blank?(result['error'])
         raise_http_status_error!(verb:, path:, body:, response:) if http_error_status?(response.status)
         return MixinBot::Models::ApiEnvelope.new(result)
       end

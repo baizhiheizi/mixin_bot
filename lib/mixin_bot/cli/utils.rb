@@ -22,7 +22,7 @@ module MixinBot
     def list(filter = nil)
       with_command_name('utils list') do
         methods = CLIHelpers.utils_callable_methods
-        if filter.present?
+        if Support.present?(filter)
           needle = filter.downcase
           methods = methods.select { |m| m.to_s.downcase.include?(needle) }
         end
@@ -43,7 +43,7 @@ module MixinBot
     private
 
     def parse_utils_json_data(json_string, label: 'data')
-      return {} if json_string.blank?
+      return {} if Support.blank?(json_string)
 
       parsed = JSON.parse(json_string)
       abort_with_error("#{label} must be a JSON object", kind: :invalid_args) unless parsed.is_a?(Hash)

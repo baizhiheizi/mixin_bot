@@ -7,7 +7,7 @@ module MixinBot
       #
       # @param keystore [Hash] :pin, :session_id, :pin_token (base64), :private_key (PEM)
       def upgrade_legacy_user(keystore)
-        kl = keystore.with_indifferent_access
+        kl = Support::IndifferentHash.from(keystore)
         priv = OpenSSL::PKey::RSA.new(kl[:private_key])
         token = Base64.decode64(kl[:pin_token])
         # Use string keys with the dash form (`'oaep-label'`) for Ruby 4.0

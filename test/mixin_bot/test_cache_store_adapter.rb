@@ -91,7 +91,7 @@ module MixinBot
       )
 
       assert_requested :post, 'https://api.mixin.one/sessions/fetch', times: 1
-      assert_equal sessions.map(&:stringify_keys), cache.read("mixin_bot/sessions/#{recipient_id}")
+      assert_equal sessions.map { |session| Support.stringify_keys(session) }, cache.read("mixin_bot/sessions/#{recipient_id}")
     end
 
     def test_pipeline_evicts_and_refreshes_expired_sessions_in_the_cache_store
@@ -114,7 +114,7 @@ module MixinBot
 
       assert_equal 'SUCCESS', r['data'].first['state']
       assert_includes cache.calls, [:delete, "mixin_bot/sessions/#{recipient_id}"]
-      assert_equal fresh.map(&:stringify_keys), cache.read("mixin_bot/sessions/#{recipient_id}")
+      assert_equal fresh.map { |session| Support.stringify_keys(session) }, cache.read("mixin_bot/sessions/#{recipient_id}")
       assert_requested :post, 'https://api.mixin.one/sessions/fetch', times: 1
     end
   end
