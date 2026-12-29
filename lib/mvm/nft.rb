@@ -16,7 +16,7 @@ module MVM
       collection = @rpc.call @mirror, 'collections', address
       return if collection.zero?
 
-      MixinBot::UUID.new(hex: collection.to_s(16)).unpacked
+      MixinBot::UUID.new(hex: collection.to_s(16).rjust(32, '0')).unpacked
     end
 
     def contract_from_collection(uuid)

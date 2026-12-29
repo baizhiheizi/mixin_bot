@@ -107,5 +107,43 @@ module MVM
 
       assert_equal uuid, nft.collection_from_contract('0xCe773d418eBCBbA0Dc6601806ED8B9741df83C81')
     end
+
+    def test_nft_collection_from_contract_pads_leading_zero_hex
+      uuid = '00ef5999-fcb1-4f58-b84f-6b7af9694280'
+      collection_int = uuid.delete('-').to_i(16)
+      fake_rpc = Object.new
+      fake_rpc.define_singleton_method(:call) { |*_args| collection_int }
+
+      nft = MVM::Nft.allocate
+      nft.instance_variable_set(:@rpc, fake_rpc)
+      nft.instance_variable_set(:@mirror, :mirror)
+
+      assert_equal uuid, nft.collection_from_contract('0xCe773d418eBCBbA0Dc6601806ED8B9741df83C81')
+    end
+
+    def test_client_rebuilds_connection_when_debug_or_timeout_changes
+      prev_debug = MixinBot.config.debug
+      prev_timeout = MixinBot.config.http_timeout
+
+      MixinBot.config.debug = false
+      MixinBot.config.http_timeout = 10
+      client = MVM::Client.new('bridge.mvm.dev')
+      conn1 = client.conn
+      assert_same conn1, client.conn
+
+      MixinBot.config.debug = true
+      conn2 = client.conn
+      refute_same conn1, conn2
+      assert_includes conn2.builder.handlers, Faraday::Response::Logger
+
+      MixinBot.config.http_timeout = 25
+      conn3 = client.conn
+      refute_same conn2, conn3
+      assert_equal 25, conn3.options.timeout
+      assert_same conn3, client.conn
+    ensure
+      MixinBot.config.debug = prev_debug
+      MixinBot.config.http_timeout = prev_timeout
+    end
   end
 end

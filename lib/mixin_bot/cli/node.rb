@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'date'
+require 'open3'
 require_relative 'base'
 
 module MixinBot

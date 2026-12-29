@@ -58,17 +58,18 @@ module MVM
     end
 
     ##
-    # Returns the Faraday connection, rebuilding it when effective proxy changes.
+    # Returns the Faraday connection, rebuilding it when effective proxy, debug,
+    # or timeout config changes.
     #
     # @return [Faraday::Connection]
     #
     def conn
-      effective = effective_proxy_config
-      return @conn if @conn && @conn_proxy == effective
+      key = connection_key
+      return @conn if @conn && @conn_key == key
 
       @conn_mutex.synchronize do
-        effective = effective_proxy_config
-        rebuild_connection!(effective) if @conn.nil? || @conn_proxy != effective
+        key = connection_key
+        rebuild_connection!(key) if @conn.nil? || @conn_key != key
         @conn
       end
     end
@@ -107,19 +108,24 @@ module MVM
       @proxy.nil? ? MixinBot.config.proxy_config : MixinBot::Proxy.parse(@proxy)
     end
 
-    def rebuild_connection!(proxy_config = effective_proxy_config)
+    def connection_key
+      [effective_proxy_config, MixinBot.config.debug ? true : false, MixinBot.config.http_timeout]
+    end
+
+    def rebuild_connection!(key = connection_key)
+      proxy_config, debug, timeout = key
       conn_opts = { url: "#{SERVER_SCHEME}://#{host}" }
       conn_opts[:proxy] = proxy_config.faraday_options if proxy_config
 
       @conn = Faraday.new(**conn_opts) do |f|
         f.request :json
         f.request :retry
-        f.options.timeout = MixinBot.config.http_timeout if MixinBot.config.http_timeout
+        f.options.timeout = timeout if timeout
         f.response :raise_error
-        f.response :logger if MixinBot.config.debug
+        f.response :logger if debug
         f.response :json, parser_options: { decoder: [MixinBot::JSONDecoder, :parse] }
       end
-      @conn_proxy = proxy_config
+      @conn_key = key
     end
   end
 end
