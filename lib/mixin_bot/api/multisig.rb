@@ -32,8 +32,10 @@ module MixinBot
       # Builds a Safe multisig raw transaction.
       #
       # @return [String] hex-encoded unsigned Safe transaction
-      def create_multisig_raw_tx(_asset_id:, senders:, receivers:, threshold:, inputs:, amount:, trace_id:,
-                                 extra: '')
+      # rubocop:disable Metrics/ParameterLists, Lint/UnusedMethodArgument
+      def create_multisig_raw_tx(senders:, receivers:, threshold:, inputs:, amount:, trace_id:,
+                                 asset_id: nil, _asset_id: nil, extra: '')
+        # rubocop:enable Metrics/ParameterLists, Lint/UnusedMethodArgument
         raise ArgumentError, 'senders should be a non-empty array' unless senders.is_a?(Array) && Support.present?(senders)
         raise ArgumentError, 'receivers should be a non-empty array' unless receivers.is_a?(Array) && Support.present?(receivers)
         raise ArgumentError, 'threshold must be a positive integer' unless threshold.is_a?(Integer) && threshold.positive?

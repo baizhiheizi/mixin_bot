@@ -102,7 +102,8 @@ module MixinBot
         Safe::TransactionBuilder.storage_recipient
       end
 
-      def create_object_storage_transaction(extra:, trace_id:, _references: nil, limit: nil, utxos: nil, **transfer_opts)
+      def create_object_storage_transaction(extra:, trace_id:, references: nil, limit: nil, utxos: nil, **transfer_opts) # rubocop:disable Lint/UnusedMethodArgument
+        transfer_opts.delete(:_references)
         amount = estimate_storage_cost(extra)
         amount = [amount, BigDecimal(limit.to_s)].max if Support.present?(limit)
         kwargs = { asset_id: XIN_ASSET_ID, amount: amount.to_s('F'), trace_id:, memo: extra.to_s, **transfer_opts }

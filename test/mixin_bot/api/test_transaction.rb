@@ -80,5 +80,22 @@ module MixinBot
         Safe::TransactionSigner.sign_real(config: empty_config, raw:, utxos: [], request: { 'views' => [] }, spend_key: 'aa' * 16)
       end
     end
+
+    def test_create_object_storage_transaction_does_not_forward_references
+      calls = []
+      api = MixinBot.api
+
+      with_singleton_methods(api, create_safe_transfer: ->(**kwargs) { calls << kwargs }) do
+        api.create_object_storage_transaction(extra: 'hello', trace_id: 'trace-1', references: ['ref-1'])
+        api.create_object_storage_transaction(extra: 'hello', trace_id: 'trace-2', _references: ['ref-2'])
+      end
+
+      assert_equal 2, calls.size
+      calls.each do |kwargs|
+        refute_includes kwargs.keys, :references
+        refute_includes kwargs.keys, :_references
+        assert_equal 'trace', kwargs[:trace_id][0, 5]
+      end
+    end
   end
 end
