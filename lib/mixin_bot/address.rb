@@ -54,7 +54,7 @@ module MixinBot
       address.present? && (uuid_members.present? || xin_members.present?) && threshold.present?
     end
 
-    def to_safe_recipient
+    def to_safe_recipient(amount: nil)
       {
         members: uuid_members + xin_members,
         threshold:,

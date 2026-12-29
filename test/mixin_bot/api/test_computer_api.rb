@@ -207,6 +207,14 @@ module MixinBot
       MixinBot.config.proxy = previous
     end
 
+    def test_computer_connection_mutex_initialized_on_class_load
+      mutex = MixinBot::Computer.instance_variable_get(:@connection_mutex)
+      assert_kind_of Mutex, mutex
+
+      MixinBot::Computer.connection
+      assert_same mutex, MixinBot::Computer.instance_variable_get(:@connection_mutex)
+    end
+
     private
 
     def stub_computer(method, path)

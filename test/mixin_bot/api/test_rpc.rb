@@ -4,6 +4,8 @@ require 'test_helper'
 
 module MixinBot
   class TestRpc < Minitest::Test
+    include WebMock::API
+
     def setup; end
 
     def test_get_transaction
@@ -26,6 +28,10 @@ module MixinBot
       res = MixinBot.api.send_raw_transaction raw
 
       refute_nil res['data']
+      assert_requested(:post, 'https://api.mixin.one/external/kernel', times: 1) do |req|
+        body = JSON.parse(req.body)
+        body['method'] == 'sendrawtransaction' && body['params'] == [raw]
+      end
     end
 
     def test_get_snapshot

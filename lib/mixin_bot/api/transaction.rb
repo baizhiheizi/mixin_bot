@@ -240,7 +240,6 @@ module MixinBot
 
         client.post path, *payload
       end
-      alias send_raw_transaction send_safe_transaction
 
       def safe_transaction(request_id, access_token: nil)
         path = format('/safe/transactions/%<request_id>s', request_id:)
@@ -403,7 +402,7 @@ module MixinBot
           content:
         }
 
-        MixinBot.api.build_object_transaction data.to_json, references: [collection_hash]
+        build_object_transaction data.to_json, references: [collection_hash]
       end
 
       OCCUPY_INSCRIPTION_TRANSACTION_ARGUMENTS = %i[amount inscription_hash sequence utxos].freeze

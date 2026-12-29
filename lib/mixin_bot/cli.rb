@@ -133,24 +133,6 @@ module MixinBot
       abort_with_error(e.message, exception: e)
     end
 
-    def invoke_utils(method_name, kwargs: {}, positional: [])
-      sym = method_name.to_sym
-      unless CLIHelpers.utils_callable_methods.include?(sym)
-        abort_with_error(
-          format('unknown utils method: %<method>s', method: method_name),
-          kind: :unsupported,
-          hint: 'mixinbot utils list'
-        )
-      end
-
-      MixinBot.utils.public_send(sym, *positional, **kwargs)
-    rescue ::ArgumentError => e
-      abort_with_error(
-        format('invalid arguments for utils.%<method>s: %<error>s', method: method_name, error: e.message),
-        kind: :invalid_args
-      )
-    end
-
     def warn_deprecated(message)
       emit_info("warning: #{message}")
     end
@@ -165,7 +147,7 @@ require_relative 'cli/schema_command'
 
 module MixinBot
   class CLI
-    if system('which mixin > /dev/null 2>&1')
+    if CLIHelpers.command?('mixin')
       desc 'node SUBCOMMAND', 'Experimental mixin node CLI helpers (requires `mixin` binary)'
       subcommand 'node', NodeCLI
     end

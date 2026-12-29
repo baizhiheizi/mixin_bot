@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative '../mixin_bot/json_decoder'
 require_relative '../mixin_bot/proxy'
 
 module MVM
@@ -113,9 +114,10 @@ module MVM
       @conn = Faraday.new(**conn_opts) do |f|
         f.request :json
         f.request :retry
+        f.options.timeout = MixinBot.config.http_timeout if MixinBot.config.http_timeout
         f.response :raise_error
-        f.response :logger
-        f.response :json
+        f.response :logger if MixinBot.config.debug
+        f.response :json, parser_options: { decoder: [MixinBot::JSONDecoder, :parse] }
       end
       @conn_proxy = proxy_config
     end

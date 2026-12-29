@@ -82,14 +82,6 @@ module MVM
   class Error < StandardError; end
 
   ##
-  # Raised when HTTP request to MVM service fails.
-  class HttpError < Error; end
-
-  ##
-  # Raised when MVM service returns an error response.
-  class ResponseError < Error; end
-
-  ##
   # Returns a singleton Bridge instance.
   #
   # @return [MVM::Bridge] the bridge instance
@@ -105,7 +97,9 @@ module MVM
   # @return [MVM::Nft] the NFT instance
   #
   def self.nft(**params)
-    @nft ||= MVM::Nft.new(**params)
+    return @nft ||= MVM::Nft.new if params.empty?
+
+    MVM::Nft.new(**params)
   end
 
   ##
@@ -124,6 +118,8 @@ module MVM
   # @return [MVM::Registry] the registry instance
   #
   def self.registry(**params)
-    @registry ||= MVM::Registry.new(**params)
+    return @registry ||= MVM::Registry.new if params.empty?
+
+    MVM::Registry.new(**params)
   end
 end

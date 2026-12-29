@@ -17,10 +17,15 @@ jobs:
   test:
     name: Test (Ruby ${{ matrix.ruby }})
     runs-on: ubuntu-latest
+    continue-on-error: ${{ matrix.experimental }}
     strategy:
       fail-fast: false
       matrix:
-        ruby: ['4.0']
+        include:
+          - ruby: '4.0'
+            experimental: false
+          - ruby: '4.1'
+            experimental: true
 
     steps:
       - uses: actions/checkout@v7.0.1

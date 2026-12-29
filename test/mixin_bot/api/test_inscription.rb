@@ -123,9 +123,135 @@ module MixinBot
       pass
     end
 
+    def test_create_collectible_transfer_uses_instance_methods_and_forwards_spend_key
+      other_api = isolated_api
+      explicit_spend_key = MixinBot.utils.ed25519_keypair[1].unpack1('H*')
+      build_spend_key = nil
+      sign_kwargs = nil
+      request_id = SecureRandom.uuid
+
+      with_singleton_methods(
+        MixinBot.api,
+        sign_safe_transaction: ->(**_) { flunk 'global MixinBot.api.sign_safe_transaction must not be called' }
+      ) do
+        original_build = other_api.method(:build_safe_transaction)
+        other_api.define_singleton_method(:build_safe_transaction) do |**kwargs|
+          build_spend_key = kwargs[:spend_key]
+          original_build.call(**kwargs)
+        end
+        original_sign = other_api.method(:sign_safe_transaction)
+        other_api.define_singleton_method(:sign_safe_transaction) do |**kwargs|
+          sign_kwargs = kwargs
+          original_sign.call(**kwargs)
+        end
+
+        res = other_api.create_collectible_transfer(
+          inscription_utxo,
+          members: [TEST_UID],
+          request_id:,
+          spend_key: explicit_spend_key
+        )
+        assert_equal request_id, res.dig('data', 0, 'request_id')
+      end
+
+      assert_equal explicit_spend_key, build_spend_key
+      assert_equal MixinBot.utils.decode_key(explicit_spend_key), sign_kwargs[:spend_key]
+      assert_kind_of Hash, sign_kwargs[:request]
+      assert_equal request_id, sign_kwargs[:request]['request_id']
+    end
+
+    def test_create_collectible_transfer_accepts_hash_request_response
+      other_api = isolated_api
+      request_id = SecureRandom.uuid
+      WebMock.stub_request(:post, 'https://api.mixin.one/safe/transaction/requests').to_return do |req|
+        item = JSON.parse(req.body).first
+        raw = item['raw']
+        {
+          status: 200,
+          headers: { 'Content-Type' => 'application/json' },
+          body: JSON.dump(
+            'data' => {
+              'request_id' => item['request_id'],
+              'transaction_hash' => MixinApiStubs.raw_transaction_hash(raw),
+              'raw_transaction' => raw,
+              'views' => ['55' * 32]
+            },
+            'error' => nil
+          )
+        }
+      end
+
+      res = other_api.create_collectible_transfer(inscription_utxo, members: [TEST_UID], request_id:)
+      assert_equal request_id, res.dig('data', 0, 'request_id')
+    end
+
+    def test_create_collectible_transfer_rejects_mismatched_transaction_request
+      request_id = SecureRandom.uuid
+      WebMock.stub_request(:post, 'https://api.mixin.one/safe/transaction/requests').to_return do |req|
+        item = JSON.parse(req.body).first
+        {
+          status: 200,
+          headers: { 'Content-Type' => 'application/json' },
+          body: JSON.dump(
+            'data' => [{
+              'request_id' => item['request_id'],
+              'transaction_hash' => '00' * 32,
+              'raw_transaction' => MixinApiStubs::RAW_TX_HEX,
+              'views' => ['55' * 32]
+            }],
+            'error' => nil
+          )
+        }
+      end
+
+      assert_raises(MixinBot::MultisigRequestMismatchError) do
+        MixinBot.api.create_collectible_transfer(inscription_utxo, members: [TEST_UID], request_id:)
+      end
+      assert_not_requested :post, 'https://api.mixin.one/safe/transactions'
+    end
+
+    def test_create_collectible_transfer_rejects_revoked_transaction_request
+      request_id = SecureRandom.uuid
+      WebMock.stub_request(:post, 'https://api.mixin.one/safe/transaction/requests').to_return do |req|
+        item = JSON.parse(req.body).first
+        raw = item['raw']
+        {
+          status: 200,
+          headers: { 'Content-Type' => 'application/json' },
+          body: JSON.dump(
+            'data' => [{
+              'request_id' => item['request_id'],
+              'transaction_hash' => MixinApiStubs.raw_transaction_hash(raw),
+              'raw_transaction' => raw,
+              'revoked_by' => TEST_UID,
+              'views' => ['55' * 32]
+            }],
+            'error' => nil
+          )
+        }
+      end
+
+      assert_raises(MixinBot::MultisigRequestRevokedError) do
+        MixinBot.api.create_collectible_transfer(inscription_utxo, members: [TEST_UID], request_id:)
+      end
+      assert_not_requested :post, 'https://api.mixin.one/safe/transactions'
+    end
+
     # --- helpers ---
 
     private
+
+    def isolated_api
+      session_kp = MixinBot.utils.ed25519_keypair
+      spend_kp = MixinBot.utils.ed25519_keypair
+      MixinBot::API.new(
+        app_id: TEST_UID_2,
+        session_id: SecureRandom.uuid,
+        session_private_key: session_kp[1].unpack1('H*'),
+        server_public_key: session_kp[0].unpack1('H*'),
+        spend_key: spend_kp[1].unpack1('H*')
+      )
+    end
 
     def stub_safe_outputs(utxos)
       WebMock.stub_request(:get, %r{\Ahttps://api\.mixin\.one/safe/outputs\?})

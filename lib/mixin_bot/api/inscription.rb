@@ -49,21 +49,24 @@ module MixinBot
             amount: utxo['amount']
           }],
           extra: memo,
-          trace_id: request_id
+          trace_id: request_id,
+          spend_key: kwargs[:spend_key]
         )
 
         # encode transaction
         raw = MixinBot.utils.encode_raw_transaction tx
 
         # verify transaction
-        request = create_safe_transaction_request(request_id, raw)['data']
+        requests = create_safe_transaction_request(request_id, raw)['data']
+        request = requests.is_a?(Array) ? requests.first : requests
+        verify_safe_transaction_request!(request, raw:, request_id:)
 
         # sign transaction
         spend_key = MixinBot.utils.decode_key(kwargs[:spend_key]) || config.spend_key
-        signed_raw = MixinBot.api.sign_safe_transaction(
+        signed_raw = sign_safe_transaction(
           raw:,
           utxos: [utxo],
-          request: request[0],
+          request:,
           spend_key:
         )
 
