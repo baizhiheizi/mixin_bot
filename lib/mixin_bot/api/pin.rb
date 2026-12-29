@@ -6,7 +6,7 @@ module MixinBot
       # https://developers.mixin.one/api/alpha-mixin-network/verify-pin/
       def verify_pin(pin = nil)
         pin ||= config.pin
-        raise ArgumentError, 'invalid pin' if pin.blank?
+        raise ArgumentError, 'invalid pin' if Support.blank?(pin)
 
         path = '/pin/verify'
 
@@ -33,7 +33,7 @@ module MixinBot
       # https://developers.mixin.one/api/alpha-mixin-network/create-pin/
       def update_pin(pin:, old_pin: nil)
         # old_pin ||= MixinBot.config.pin
-        raise ArgumentError, 'invalid old pin' if old_pin.present? && old_pin.length != 6
+        raise ArgumentError, 'invalid old pin' if Support.present?(old_pin) && old_pin.length != 6
 
         path = '/pin/update'
         encrypted_old_pin = old_pin.nil? ? '' : encrypt_pin(old_pin)
@@ -71,7 +71,7 @@ module MixinBot
       end
 
       def encrypt_pin(pin, iterator: nil, shared_key: nil)
-        sk = shared_key.presence || generate_shared_key_with_server
+        sk = Support.presence(shared_key) || generate_shared_key_with_server
         MixinBot.utils.encrypt_pin(pin, iterator:, shared_key: sk)
       end
 

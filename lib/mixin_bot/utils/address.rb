@@ -61,7 +61,7 @@ module MixinBot
       #
       def hash_members(ids)
         list = Array(ids).flatten.compact.map(&:to_s).sort
-        SHA3::Digest::SHA3_256.hexdigest(list.join)
+        MixinBot.utils.sha3_256_hex(list.join)
       end
     end
   end

@@ -15,14 +15,14 @@ module MixinBot
 
       def create_conversation(**kwargs)
         path = '/conversations'
-        payload = {
+        payload = Support.compact_blank(
           announcement: kwargs[:announcement],
           category: kwargs[:category],
           conversation_id: kwargs[:conversation_id],
           name: kwargs[:name],
           participants: kwargs[:participants],
           random_id: kwargs[:random_id]
-        }.compact_blank
+        )
 
         client.post path, **payload, access_token: kwargs[:access_token]
       end

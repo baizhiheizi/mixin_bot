@@ -31,7 +31,7 @@ module MixinBot
         abort_with_error("unsupported HTTP method #{verb} (use GET or POST)", kind: :unsupported) unless %w[GET POST].include?(verb)
 
         path_with_query = path
-        path_with_query = "#{path}?#{URI.encode_www_form(options[:params])}" if options[:params].present?
+        path_with_query = "#{path}?#{URI.encode_www_form(options[:params])}" if Support.present?(options[:params])
 
         payload = parse_api_body(options[:data])
         res = with_spinner("#{verb} #{path_with_query}") do
@@ -204,11 +204,8 @@ module MixinBot
     private
 
     def with_spinner(title)
-      if spinner_enabled?
-        CLI::UI::Spinner.spin(title) { |_spinner| yield }
-      else
-        yield
-      end
+      warn "#{title}..." if spinner_enabled?
+      yield
     end
 
     def spinner_enabled?
@@ -216,7 +213,7 @@ module MixinBot
     end
 
     def parse_api_body(json_string)
-      return nil if json_string.blank? || json_string == '{}'
+      return nil if Support.blank?(json_string) || json_string == '{}'
 
       JSON.parse(json_string)
     rescue JSON::ParserError => e
@@ -225,7 +222,7 @@ module MixinBot
 
     def post_via_client(path, payload, access_token: nil)
       client = api_instance.client
-      token_opt = { access_token: access_token.presence }.compact
+      token_opt = { access_token: Support.presence(access_token) }.compact
 
       if payload.is_a?(Array)
         client.fetch_post_array(path, payload, **token_opt)
@@ -246,9 +243,9 @@ module MixinBot
         amount: options[:amount].to_s,
         memo: options[:memo] || ''
       }
-      transfer_opts[:trace_id] = options[:trace] if options[:trace].present?
+      transfer_opts[:trace_id] = options[:trace] if Support.present?(options[:trace])
       spend = options[:spend_key] || keystore&.dig('spend_key')
-      transfer_opts[:spend_key] = spend if spend.present?
+      transfer_opts[:spend_key] = spend if Support.present?(spend)
       transfer_opts
     end
 
@@ -279,11 +276,11 @@ module MixinBot
       tx_hash = data.is_a?(Array) ? data.first&.dig('transaction_hash') : nil
       snapshot_id = res['snapshot_id'] if res.respond_to?(:[])
 
-      if tx_hash.present?
+      if Support.present?(tx_hash)
         payload = { 'transaction_hash' => tx_hash }
         emit_info("Submitted: transaction_hash=#{tx_hash}")
         emit_success(payload, command: current_command_name)
-      elsif snapshot_id.present?
+      elsif Support.present?(snapshot_id)
         url = "https://mixin.one/snapshots/#{snapshot_id}"
         emit_info("Finished: #{url}")
         emit_success({ 'snapshot_id' => snapshot_id, 'url' => url }, command: current_command_name)

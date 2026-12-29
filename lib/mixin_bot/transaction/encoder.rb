@@ -19,9 +19,9 @@ module MixinBot
           raise InvalidTransactionFormatError, 'unsupported transaction version'
         end
 
-        raise InvalidTransactionFormatError, 'asset is required' if @tx.asset.blank?
-        raise InvalidTransactionFormatError, 'inputs is required' if @tx.inputs.blank?
-        raise InvalidTransactionFormatError, 'outputs is required' if @tx.outputs.blank?
+        raise InvalidTransactionFormatError, 'asset is required' if Support.blank?(@tx.asset)
+        raise InvalidTransactionFormatError, 'inputs is required' if Support.blank?(@tx.inputs)
+        raise InvalidTransactionFormatError, 'outputs is required' if Support.blank?(@tx.outputs)
 
         bytes = +''.b
         bytes << Transaction::MAGIC_BINARY
@@ -52,7 +52,7 @@ module MixinBot
             @tx.hash = Digest::Blake3.hexdigest(payload)
           end
         elsif compute_hash
-          @tx.hash = SHA3::Digest::SHA3_256.hexdigest(bytes)
+          @tx.hash = MixinBot.utils.sha3_256_hex(bytes)
         end
         @tx.hex = bytes.unpack1('H*')
 
@@ -169,7 +169,7 @@ module MixinBot
           end
 
           mask = output['mask']
-          bytes << (@tx.safe_wire? && mask.blank? ? ("\0".b * 32) : fixed_hex(mask, 32))
+          bytes << (@tx.safe_wire? && Support.blank?(mask) ? ("\0".b * 32) : fixed_hex(mask, 32))
 
           append_uint16_sized bytes, [@tx.safe_wire? ? output['script'].to_s : output['script']].pack('H*')
 

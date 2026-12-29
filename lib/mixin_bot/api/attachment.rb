@@ -26,15 +26,19 @@ module MixinBot
 
         conn.put(url) do |req|
           req.headers = {
-            'x-amz-acl': 'public-read',
-            'Content-Type': 'application/octet-stream'
+            'x-amz-acl' => 'public-read',
+            'Content-Type' => 'application/octet-stream'
           }
-          req.body = Faraday::UploadIO.new(file, 'octet/stream')
+          req.body = file
 
-          if file.respond_to?(:length)
-            req.headers['Content-Length'] = file.length.to_s
+          if file.is_a?(String)
+            req.headers['Content-Length'] = file.bytesize.to_s
+          elsif file.respond_to?(:size)
+            req.headers['Content-Length'] = file.size.to_s
           elsif file.respond_to?(:stat)
             req.headers['Content-Length'] = file.stat.size.to_s
+          elsif file.respond_to?(:length)
+            req.headers['Content-Length'] = file.length.to_s
           end
         end
 
@@ -55,7 +59,6 @@ module MixinBot
         Faraday.new(**conn_opts) do |f|
           f.adapter :net_http
 
-          f.request :multipart
           f.request :retry
           f.options.timeout = config.http_timeout if config.http_timeout
           f.response :raise_error

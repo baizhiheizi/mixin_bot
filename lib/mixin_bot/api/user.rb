@@ -62,7 +62,7 @@ module MixinBot
         }
 
         res = client.post path, **payload
-        res.merge(private_key:).with_indifferent_access
+        Support::IndifferentHash.from(res.merge(private_key:))
       end
 
       def search_user(query, access_token: nil)
@@ -164,9 +164,9 @@ module MixinBot
         signing_key_hex = keypair[1].unpack1('H*')
 
         # NOTE: the Go SDK's +crypto.Sha256Hash+ is misleadingly named — it
-        # actually computes SHA3-256, so +SHA3::Digest::SHA3_256+ is the correct
-        # match. See bot-api-go-client safe_user.go +RegisterSafeBareUser+.
-        app_id_hash = SHA3::Digest::SHA3_256.hexdigest config.app_id
+        # actually computes SHA3-256, so +MixinBot.utils.sha3_256_hex+ is the
+        # correct match. See bot-api-go-client safe_user.go +RegisterSafeBareUser+.
+        app_id_hash = MixinBot.utils.sha3_256_hex config.app_id
         signature = Base64.urlsafe_encode64(
           MixinBot.utils.ed25519_sign([app_id_hash].pack('H*'), keypair[1]),
           padding: false
@@ -207,7 +207,7 @@ module MixinBot
         spend_keypair = MixinBot.utils.ed25519_keypair spend_key
         spend_key_hex = spend_keypair[1].unpack1('H*')
 
-        if profile['tip_key_base64'].blank?
+        if Support.blank?(profile['tip_key_base64'])
           new_pin = MixinBot.utils.tip_public_key spend_keypair[0], counter: profile['tip_counter']
           update_pin pin: new_pin, old_pin: pin
         end
@@ -219,7 +219,7 @@ module MixinBot
           safe_register spend_key_hex
         end
 
-        { spend_key: spend_key_hex }.with_indifferent_access
+        Support::IndifferentHash.from(spend_key: spend_key_hex)
       end
 
       private

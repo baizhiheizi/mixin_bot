@@ -1,22 +1,25 @@
 # frozen_string_literal: true
 
-# third-party dependencies
-require 'English'
-require 'active_support/all'
+# third-party and stdlib dependencies
 require 'base64'
 require 'bigdecimal'
 require 'bigdecimal/util'
+require 'delegate'
 require 'digest'
 require 'digest/blake3'
 require 'faraday'
-require 'faraday/multipart'
 require 'faraday/retry'
 require 'jose'
+require 'json'
 require 'open3'
 require 'openssl'
 require 'rbnacl'
-require 'sha3'
+require 'securerandom'
+require 'stringio'
+require 'zlib'
 
+require_relative 'mixin_bot/support'
+require_relative 'mixin_bot/deprecator'
 require_relative 'mixin_bot/errors'
 require_relative 'mixin_bot/address'
 require_relative 'mixin_bot/models'
@@ -26,7 +29,6 @@ require_relative 'mixin_bot/transaction'
 require_relative 'mixin_bot/api'
 require_relative 'mixin_bot/blaze/reactor'
 require_relative 'mixin_bot/bot_auth'
-require_relative 'mixin_bot/cli'
 require_relative 'mixin_bot/computer'
 require_relative 'mixin_bot/invoice'
 require_relative 'mixin_bot/monitor'
@@ -221,12 +223,12 @@ module MixinBot
     end
 
     ##
-    # ActiveSupport deprecation helper for legacy API surfaces.
+    # Deprecation helper for legacy API surfaces.
     #
-    # @return [ActiveSupport::Deprecation]
+    # @return [MixinBot::Deprecator]
     #
     def deprecator
-      @deprecator ||= ActiveSupport::Deprecation.new('2.0', 'MixinBot')
+      @deprecator ||= MixinBot::Deprecator.new('2.0', 'MixinBot')
     end
   end
 

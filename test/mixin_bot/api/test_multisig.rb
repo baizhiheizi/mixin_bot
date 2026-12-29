@@ -179,7 +179,7 @@ module MixinBot
       assert_kind_of Hash, decoded
       assert decoded[:inputs].is_a?(Array)
       assert_equal SAMPLE_INPUTS.size, decoded[:inputs].size
-      assert_equal %w[0.5 0.5], decoded[:outputs].pluck('amount')
+      assert_equal(%w[0.5 0.5], decoded[:outputs].map { |output| output['amount'] })
     end
 
     def test_create_multisig_raw_tx_propagates_extra_field
@@ -228,7 +228,7 @@ module MixinBot
         trace_id:
       )
       assert_kind_of String, raw
-      assert_equal ['1'], MixinBot.utils.decode_raw_transaction(raw)[:outputs].pluck('amount')
+      assert_equal(['1'], MixinBot.utils.decode_raw_transaction(raw)[:outputs].map { |output| output['amount'] })
     end
 
     def test_safe_multisig_request_reports_signed_revoked_and_asserts_threshold
@@ -312,8 +312,8 @@ module MixinBot
       raw = create_bodies.dig(0, 0, 'raw')
       decoded = MixinBot.utils.decode_raw_transaction(raw)
       assert_equal 'multisig payment', decoded[:extra]
-      assert_equal %w[0.5 0.5], decoded[:outputs].pluck('amount')
-      assert_equal %w[fffe01 fffe01], decoded[:outputs].pluck('script')
+      assert_equal(%w[0.5 0.5], decoded[:outputs].map { |output| output['amount'] })
+      assert_equal(%w[fffe01 fffe01], decoded[:outputs].map { |output| output['script'] })
 
       signed_raw = sign_bodies.first['raw']
       assert_equal Transaction.new(hex: raw).decode.hash, Transaction.new(hex: signed_raw).decode.hash
@@ -709,8 +709,8 @@ module MixinBot
 
       decoded = MixinBot.utils.decode_raw_transaction(create_body.first['raw'])
       assert_equal 2, decoded[:outputs].size, 'no change output when inputs equal outputs'
-      assert_equal %w[0.4 0.6], decoded[:outputs].pluck('amount')
-      assert_equal %w[fffe02 fffe01], decoded[:outputs].pluck('script')
+      assert_equal(%w[0.4 0.6], decoded[:outputs].map { |output| output['amount'] })
+      assert_equal(%w[fffe02 fffe01], decoded[:outputs].map { |output| output['script'] })
       assert_equal 2, decoded[:outputs].first['keys'].size
       assert_equal 1, decoded[:outputs].last['keys'].size
     end
@@ -841,7 +841,7 @@ module MixinBot
       )
 
       decoded = MixinBot.utils.decode_raw_transaction(raw)
-      assert_equal %w[fffe02 fffe01], decoded[:outputs].pluck('script')
+      assert_equal(%w[fffe02 fffe01], decoded[:outputs].map { |output| output['script'] })
       assert_equal [TEST_UID, TEST_UID_2].sort, keys_bodies.last.first['receivers']
       assert_equal [MixinBot.config.app_id, TEST_UID_2].sort, keys_bodies.last.last['receivers']
     end
@@ -860,7 +860,7 @@ module MixinBot
 
       decoded = MixinBot.utils.decode_raw_transaction(raw)
       assert_equal 1, decoded[:outputs].size
-      assert_equal ['1'], decoded[:outputs].pluck('amount')
+      assert_equal(['1'], decoded[:outputs].map { |output| output['amount'] })
       assert_not_requested :post, 'https://api.mixin.one/safe/keys'
     end
 

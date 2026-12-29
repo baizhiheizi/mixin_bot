@@ -10,7 +10,7 @@ module MixinBot
       # Whether the request has been revoked.
       #
       def revoked?
-        request_value('revoked_by').present?
+        Support.present?(request_value('revoked_by'))
       end
 
       ##

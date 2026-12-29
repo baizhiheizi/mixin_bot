@@ -52,7 +52,7 @@ module MVM
       # 16-byte member ids.
       #
       # @param payload [String] the ABI-decoded +bytes+ value
-      # @return [ActiveSupport::HashWithIndifferentAccess] +members+ as unpacked
+      # @return [MixinBot::Support::IndifferentHash] +members+ as unpacked
       #   user ids, and +threshold+
       # @raise [MixinBot::ArgumentError] if the payload ends before every
       #   member, or the threshold after them, is read
@@ -61,7 +61,7 @@ module MVM
         cursor = MixinBot::Utils::Cursor.new(payload)
         members = Array.new(cursor.read_uint16) { MixinBot::UUID.new(raw: cursor.read(16)).unpacked }
 
-        { members:, threshold: cursor.read_uint16 }.with_indifferent_access
+        MixinBot::Support::IndifferentHash.from(members:, threshold: cursor.read_uint16)
       end
 
       ##

@@ -2,5 +2,6 @@
 # frozen_string_literal: true
 
 require_relative '../lib/mixin_bot'
+require_relative '../lib/mixin_bot/cli'
 
 MixinBot::CLI.start(ARGV)

@@ -17,7 +17,7 @@ module MVM
         module: 'account'
       )['result']
 
-      r = r.filter(&->(token) { token['type'] == type }) if type.present?
+      r = r.filter(&->(token) { token['type'] == type }) if MixinBot::Support.present?(type)
 
       r
     end

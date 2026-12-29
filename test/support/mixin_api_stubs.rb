@@ -31,7 +31,7 @@ module MixinApiStubs
 
   def parse_json_body(request)
     b = request.body
-    return nil if b.blank?
+    return nil if MixinBot::Support.blank?(b)
 
     JSON.parse(b)
   rescue JSON::ParserError
@@ -64,7 +64,7 @@ module MixinApiStubs
     parsed_body = json_body.is_a?(Hash) ? json_body : {}
     parsed_array = json_body.is_a?(Array) ? json_body : nil
     q =
-      if uri.query.present?
+      if MixinBot::Support.present?(uri.query)
         URI.decode_www_form(uri.query).to_h
       else
         {}
@@ -211,7 +211,7 @@ module MixinApiStubs
         g['name'] = parsed_body['name'].to_s
         g['announcement'] = parsed_body['announcement'].to_s
         g['participants'] = (parsed_body['participants'] || []).map do |p|
-          h = p.is_a?(Hash) ? p.stringify_keys : {}
+          h = p.is_a?(Hash) ? MixinBot::Support.stringify_keys(p) : {}
           h.merge('role' => '')
         end
         return { 'data' => JSON.parse(JSON.generate(g)), 'error' => nil }
@@ -243,8 +243,8 @@ module MixinApiStubs
       }, 'error' => nil }
     end
     if method == :get && path == '/safe/outputs'
-      st = q['state'].presence || 'unspent'
-      aid_filter = q['asset'].presence
+      st = MixinBot::Support.presence(q['state']) || 'unspent'
+      aid_filter = MixinBot::Support.presence(q['asset'])
       xin_id = 'c94ac88f-4671-3976-b60a-09064f1811e8'
 
       if aid_filter == xin_id
@@ -523,7 +523,7 @@ module MixinApiStubs
       else
         cid = sub
         g = ConversationStubState.group(cid)
-        return { 'data' => JSON.parse(JSON.generate(g)), 'error' => nil } if g['name'].present? || g['participants'].any?
+        return { 'data' => JSON.parse(JSON.generate(g)), 'error' => nil } if MixinBot::Support.present?(g['name']) || g['participants'].any?
 
         return { 'data' => { 'conversation_id' => cid, 'code_id' => SecureRandom.uuid, 'participants' => [],
                              'name' => '', 'announcement' => '' }, 'error' => nil }
@@ -553,7 +553,7 @@ module MixinApiStubs
         if entry
           entry['role'] = role
         else
-          g['participants'] << (p.is_a?(Hash) ? p.stringify_keys : {})
+          g['participants'] << (p.is_a?(Hash) ? MixinBot::Support.stringify_keys(p) : {})
         end
       end
       return { 'data' => JSON.parse(JSON.generate(g)), 'error' => nil }
@@ -569,7 +569,7 @@ module MixinApiStubs
       cid = path.split('/')[2]
       g = ConversationStubState.group(cid)
       (parsed_array || (parsed_body.is_a?(Array) ? parsed_body : [])).each do |p|
-        ph = p.is_a?(Hash) ? p.stringify_keys : {}
+        ph = p.is_a?(Hash) ? MixinBot::Support.stringify_keys(p) : {}
         g['participants'] << ph.merge('role' => '') unless g['participants'].any? { |x| x['user_id'] == ph['user_id'] }
       end
       return { 'data' => JSON.parse(JSON.generate(g)), 'error' => nil }

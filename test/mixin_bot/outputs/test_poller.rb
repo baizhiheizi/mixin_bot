@@ -142,7 +142,7 @@ module MixinBot
       poller.poll_once
       poller.poll_once # page now empty; overlap already deduped
 
-      assert_equal '100', @output_queries.second['offset']
+      assert_equal '100', @output_queries[1]['offset']
       assert_equal '100', @output_queries.last['offset']
     end
 

@@ -1,12 +1,12 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require 'mixin_bot/cli'
 require 'json'
 
 module MixinBot
   class TestCLIErrors < Minitest::Test
     def setup
-      CLI::UI::StdoutRouter.enable
       @keystore_json = {
         'app_id' => OfflineConfig.app_id,
         'session_id' => OfflineConfig.session_id,
@@ -88,12 +88,9 @@ module MixinBot
     def capture_cli_exit(argv)
       status = 0
       capture_io do
-        CLI::UI::StdoutRouter.enable
-        begin
-          CLI.start(argv.dup, debug: true)
-        rescue SystemExit => e
-          status = e.status.to_i
-        end
+        CLI.start(argv.dup, debug: true)
+      rescue SystemExit => e
+        status = e.status.to_i
       end => captured
       [captured[0], captured[1], status]
     end

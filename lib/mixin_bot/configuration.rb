@@ -138,7 +138,7 @@ module MixinBot
     #
     def valid?
       %i[app_id session_id session_private_key server_public_key].all? do |attr|
-        send(attr).present?
+        Support.present?(send(attr))
       end
     end
 
@@ -152,7 +152,7 @@ module MixinBot
     # @param key [String] the session private key in various formats
     #
     def session_private_key=(key)
-      return if key.blank?
+      return if Support.blank?(key)
 
       _private_key = decode_key key
       @session_private_key =
@@ -174,7 +174,7 @@ module MixinBot
     # @param key [String] the server public key
     #
     def server_public_key=(key)
-      return if key.blank?
+      return if Support.blank?(key)
 
       @server_public_key = decode_key key
       # HEX encoded — sniff the whitespace-stripped copy so the classification
@@ -197,7 +197,7 @@ module MixinBot
     # @param key [String] the spend private key
     #
     def spend_key=(key)
-      return if key.blank?
+      return if Support.blank?(key)
 
       _private_key = decode_key key
       @spend_key =
@@ -217,7 +217,7 @@ module MixinBot
     # @param key [String] the PIN key
     #
     def pin=(key)
-      return if key.blank?
+      return if Support.blank?(key)
 
       _private_key = decode_key key
       @pin =

@@ -47,7 +47,7 @@ module MixinBot
         rescue StandardError
           nil
         end
-        return existing if existing.present? && existing['data'].present?
+        return existing if Support.present?(existing) && Support.present?(existing['data'])
 
         api.create_safe_transfer(
           members: receivers,

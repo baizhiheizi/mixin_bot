@@ -32,7 +32,7 @@ module MixinBot
       def sign_request(timestamp, bot_user_id, method, uri, body = nil)
         shared_key = shared_key_for(bot_user_id)
         data = "#{timestamp}#{method}#{uri}"
-        data += body.to_s if body.present?
+        data += body.to_s if Support.present?(body)
         digest = OpenSSL::HMAC.digest('SHA256', shared_key, data)
         Base64.urlsafe_encode64(@api.config.app_id.b + digest, padding: false)
       end
@@ -41,7 +41,7 @@ module MixinBot
 
       def shared_key_for(user_id)
         cached = @cache.get(user_id)
-        return cached if cached.present? && cached.bytesize >= 32
+        return cached if Support.present?(cached) && cached.bytesize >= 32
 
         sessions = @api.fetch_user_sessions([user_id])['data']
         session = Array(sessions).first

@@ -29,22 +29,15 @@ Gem::Specification.new do |s|
   s.require_paths = ['lib']
   s.executables   = ['mixinbot']
 
-  s.add_dependency 'activesupport', '>= 7'
   s.add_dependency 'async', '~> 2.0'
   s.add_dependency 'async-websocket', '~> 0.30'
-  s.add_dependency 'awesome_print', '~> 1.8'
-  # activesupport's core_ext/benchmark requires it, and it is not a default gem on Ruby 4.
-  s.add_dependency 'benchmark', '>= 0.4'
   s.add_dependency 'blake3-rb', '~> 1.5'
-  s.add_dependency 'cli-ui', '~> 2.2'
   # 0.5.17+ pulls openssl ~> 3.3 (works on Ruby 4); older 0.5.x pinned openssl < 4 and broke Ruby 4.
   s.add_dependency 'eth', '>= 0.5.17', '< 0.6'
   s.add_dependency 'faraday', '~> 2'
-  s.add_dependency 'faraday-multipart', '~> 1'
   s.add_dependency 'faraday-retry', '~> 2'
   s.add_dependency 'jose', '~> 1.1'
   s.add_dependency 'rbnacl', '~> 7.1'
-  s.add_dependency 'sha3', '~> 2.2'
   s.add_dependency 'thor', '~> 1.0'
 
   s.metadata['rubygems_mfa_required'] = 'true'

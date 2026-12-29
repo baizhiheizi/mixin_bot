@@ -23,17 +23,17 @@ module MixinBot
 
       def collectibles(members: [], access_token: nil, state: :unspent)
         unspent_outputs = safe_outputs(state:, members:, access_token:)['data']
-        unspent_outputs.select { |output| output['inscription_hash'].present? }
+        unspent_outputs.select { |output| Support.present?(output['inscription_hash']) }
       end
 
       def create_collectible_transfer(utxo, **kwargs)
         # verify collectible
-        utxo = utxo.with_indifferent_access
-        raise MixinBot::ArgumentError, 'not a valid collectible' unless utxo['inscription_hash'].present?
+        utxo = Support::IndifferentHash.from(utxo)
+        raise MixinBot::ArgumentError, 'not a valid collectible' unless Support.present?(utxo['inscription_hash'])
 
         # verify members
         members = [kwargs[:members]].flatten.compact
-        raise ArgumentError, 'members required' if members.blank?
+        raise ArgumentError, 'members required' if Support.blank?(members)
 
         threshold = kwargs[:threshold] || members.length
         request_id = kwargs[:request_id] || kwargs[:trace_id] || SecureRandom.uuid

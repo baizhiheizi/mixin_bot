@@ -106,7 +106,7 @@ spend_scalar = JOSE::JWA::FieldElement.new(
 )
 utxo_key = (MixinBot.utils.scalar_from_bytes(views[0]) + spend_scalar).to_bytes(JOSE::JWA::Edwards25519Point::B)
 utxo = { 'transaction_hash' => '11' * 32, 'output_index' => 0, 'keys' => [hex(peer[0]), hex(MixinBot.utils.shared_public_key(utxo_key))] }
-utxos = [utxo].map(&:with_indifferent_access)
+utxos = [utxo]
 views_hex = views.map { |view| hex(view) }
 spend_key_hex = hex(spend_seed)
 sign_safe_transaction = MixinBot::API::Transaction.instance_method(:sign_safe_transaction)

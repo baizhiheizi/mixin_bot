@@ -34,7 +34,7 @@ module MixinBot
     def list(filter = nil)
       with_command_name('list') do
         methods = CLIHelpers.api_callable_methods
-        if filter.present?
+        if Support.present?(filter)
           needle = filter.downcase
           methods = methods.select { |m| m.to_s.downcase.include?(needle) }
         end

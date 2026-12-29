@@ -28,7 +28,7 @@ module MixinBot
 
       assert_requested :get, 'https://api.mixin.one/safe/fees'
       assert r['data'].is_a?(Array)
-      assert r['data'].first['fee_amount'].present?
+      assert Support.present?(r['data'].first['fee_amount'])
     end
 
     def test_read_safe_fees_alias

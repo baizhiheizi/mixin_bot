@@ -14,7 +14,7 @@ module MixinBot
 
         raise ArgumentError, "#{txn} is not a valid json" unless txn.is_a? Hash
 
-        txn = txn.with_indifferent_access
+        txn = Support::IndifferentHash.from(txn)
 
         MixinBot::Transaction.new(**txn).encode.hex
       end

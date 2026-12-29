@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'json'
+require 'pp'
 require 'yaml'
 
 module MixinBot
@@ -12,13 +13,13 @@ module MixinBot
 
     def cli_options
       merged = options.dup
-      merged = parent_options.merge(merged) if respond_to?(:parent_options) && parent_options.present?
+      merged = parent_options.merge(merged) if respond_to?(:parent_options) && Support.present?(parent_options)
       merged
     end
 
     def output_format
       opts = cli_options
-      explicit = opts[:output].to_s.downcase if opts[:output].present?
+      explicit = opts[:output].to_s.downcase if Support.present?(opts[:output])
       return explicit if OUTPUT_FORMATS.include?(explicit)
 
       return 'json' if opts.key?(:pretty) && opts[:pretty] == false
@@ -62,7 +63,7 @@ module MixinBot
     end
 
     def emit_info(message)
-      return if message.blank?
+      return if Support.blank?(message)
 
       if structured_output?
         warn(message)
@@ -83,10 +84,10 @@ module MixinBot
             'message' => message.to_s
           }
         }
-        error_body['error']['hint'] = hint if hint.present?
+        error_body['error']['hint'] = hint if Support.present?(hint)
         if exception.is_a?(MixinBot::APIError)
           error_body['error']['code'] = exception.code unless exception.code.nil?
-          error_body['error']['request_id'] = exception.request_id if exception.request_id.present?
+          error_body['error']['request_id'] = exception.request_id if Support.present?(exception.request_id)
           error_body['error']['throttle'] = true if exception.respond_to?(:throttle?) && exception.throttle?
         end
         warn(JSON.generate(error_body))
@@ -126,7 +127,7 @@ module MixinBot
     end
 
     def select_fields(items, fields)
-      return items if fields.blank?
+      return items if Support.blank?(fields)
 
       keys = fields.split(',').map(&:strip).reject(&:empty?)
       return items if keys.empty?
@@ -174,24 +175,16 @@ module MixinBot
       if obj.is_a?(String)
         puts obj
       else
-        ap obj
+        puts PP.pp(obj, +'')
       end
     end
 
     def format_info(message)
-      if defined?(UI) && UI.respond_to?(:fmt)
-        UI.fmt(message.to_s)
-      else
-        message.to_s
-      end
+      message.to_s.gsub(/\{\{[^}]+\}\}\s*/, '')
     end
 
     def format_error(message)
-      if defined?(UI) && UI.respond_to?(:fmt)
-        UI.fmt("{{x}} #{message}")
-      else
-        "Error: #{message}"
-      end
+      "Error: #{format_info(message)}"
     end
 
     def default_error_hint

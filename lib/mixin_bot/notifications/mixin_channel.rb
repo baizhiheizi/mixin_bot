@@ -51,7 +51,7 @@ module MixinBot
       end
 
       def payload
-        message = notification.try(:mixin_message) ||
+        message = (notification.mixin_message if notification.respond_to?(:mixin_message)) ||
                   raise(MixinBot::ArgumentError,
                         "#{notification.class} must define #mixin_message for the mixin channel")
 
@@ -71,7 +71,7 @@ module MixinBot
             recipient.mixin_user_id
           end
 
-        raise MixinBot::ArgumentError, 'could not resolve a Mixin recipient id' if id.blank?
+        raise MixinBot::ArgumentError, 'could not resolve a Mixin recipient id' if Support.blank?(id)
 
         id
       end

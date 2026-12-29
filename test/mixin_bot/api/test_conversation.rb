@@ -99,7 +99,7 @@ module MixinBot
             conversation_id: group['data']['conversation_id'],
             user_ids: [TEST_UID]
           )
-      assert r['data']['participants'].find(&->(user) { user['user_id'] == TEST_UID }).present?
+      assert Support.present?(r['data']['participants'].find(&->(user) { user['user_id'] == TEST_UID }))
 
       # exit conversation
       r = MixinBot.api.exit_conversation group['data']['conversation_id']

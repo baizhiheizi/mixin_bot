@@ -30,6 +30,15 @@ module MixinBot
     module Crypto
       PIN_ITERATOR_LOCK = Mutex.new
       private_constant :PIN_ITERATOR_LOCK
+
+      def sha3_256(data) # rubocop:disable Naming/VariableNumber
+        OpenSSL::Digest.new('SHA3-256').digest(data)
+      end
+
+      def sha3_256_hex(data)
+        OpenSSL::Digest.new('SHA3-256').hexdigest(data)
+      end
+
       ##
       # Generates a JWT access token for API authentication.
       #
@@ -69,7 +78,7 @@ module MixinBot
         # Mixin API rejects JWT tokens with a validity longer than 5 minutes.
         exp = (Time.now.utc + (kwargs[:exp_in] || 300)).to_i
         scp = kwargs[:scp] || 'FULL'
-        jti = kwargs[:request_id].presence || SecureRandom.uuid
+        jti = Support.presence(kwargs[:request_id]) || SecureRandom.uuid
         uid = kwargs[:app_id] || MixinBot.config.app_id
         sid = kwargs[:session_id] || MixinBot.config.session_id
         private_key = kwargs[:private_key] || MixinBot.config.session_private_key
@@ -92,14 +101,14 @@ module MixinBot
       # signOauthAccessToken). Claims are iss, aid, iat, exp, jti, sig, scp.
       def oauth_access_token(method, uri, body = '', **kwargs)
         authorization_id = kwargs[:authorization_id]
-        raise ArgumentError, 'authorization_id is required' if authorization_id.blank?
+        raise ArgumentError, 'authorization_id is required' if Support.blank?(authorization_id)
 
         sig = Digest::SHA256.hexdigest(method + uri + body.to_s)
         now = Time.now.utc
         iat = now.to_i
         exp = (now + (kwargs[:exp_in] || 300)).to_i
         scp = kwargs[:scp] || kwargs[:scope] || 'FULL'
-        jti = kwargs[:request_id].presence || SecureRandom.uuid
+        jti = Support.presence(kwargs[:request_id]) || SecureRandom.uuid
         iss = kwargs[:app_id] || MixinBot.config.app_id
         private_key = kwargs[:private_key] || MixinBot.config.session_private_key
 
@@ -421,7 +430,7 @@ module MixinBot
       # Node SDKs: md5(traceHash || seedHash) where seedHash is blake3 of the
       # 32-byte trace hash followed by the minimal big-endian output index.
       def safe_ghost_hint(trace_id, output_index)
-        raise ArgumentError, 'trace_id is required' if trace_id.blank?
+        raise ArgumentError, 'trace_id is required' if Support.blank?(trace_id)
         raise ArgumentError, 'invalid ghost output index' unless output_index.is_a?(Integer) && output_index >= 0
 
         trace_hash = Digest::Blake3.digest(trace_id.to_s)
@@ -454,8 +463,8 @@ module MixinBot
         pin = pin_bytes(pin)
 
         shared_key = kwargs[:shared_key]
-        raise ArgumentError, 'shared_key is required' if shared_key.blank?
-        raise ArgumentError, 'pin is required' if pin.blank?
+        raise ArgumentError, 'shared_key is required' if Support.blank?(shared_key)
+        raise ArgumentError, 'pin is required' if Support.blank?(pin)
 
         now = Time.now
         iterator = kwargs[:iterator]
@@ -500,7 +509,7 @@ module MixinBot
 
       def generate_xin_ghost_keys(members, index, trace_id: nil, spend_key: nil)
         raw_scalar =
-          if trace_id.present?
+          if Support.present?(trace_id)
             deterministic_xin_ghost_seed(trace_id, index, spend_key)
           else
             SecureRandom.random_bytes(64)
@@ -582,7 +591,7 @@ module MixinBot
       end
 
       def sign_jwt_payload(payload, private_key)
-        if private_key.blank?
+        if Support.blank?(private_key)
           raise ConfigurationNotValidError, 'private_key is required'
         elsif private_key.size == 64
           ed25519_jwt(payload, private_key) || begin

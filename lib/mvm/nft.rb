@@ -30,7 +30,7 @@ module MVM
 
     def owner_of(collection_id, token_id)
       address = contract_from_collection collection_id
-      return if address.blank? || address.to_i(16).zero?
+      return if MixinBot::Support.blank?(address) || address.to_i(16).zero?
 
       contract = Eth::Contract.from_abi name: 'Collectible', address:, abi: ERC721_ABI
       owner = @rpc.call contract, 'ownerOf', token_id.to_i

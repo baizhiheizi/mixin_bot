@@ -56,7 +56,7 @@ module MixinBot
         base = inner.dup
         d = base['data']
         merged = d.is_a?(Hash) ? base.merge(d) : base
-        merged.with_indifferent_access
+        MixinBot::Support::IndifferentHash.from(merged)
       end
 
       def to_h

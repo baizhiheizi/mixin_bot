@@ -5,7 +5,7 @@ module MixinBot
     module Auth
       def sign_oauth_access_token(method:, uri:, body:, scope:, authorization_id: nil, request_id: nil, **kwargs)
         authorization_id ||= kwargs[:_authorization_id]
-        raise ArgumentError, 'authorization_id is required' if authorization_id.blank?
+        raise ArgumentError, 'authorization_id is required' if Support.blank?(authorization_id)
 
         MixinBot.utils.oauth_access_token(
           method,
@@ -27,7 +27,7 @@ module MixinBot
           client_secret: config.client_secret,
           code:
         }
-        payload[:code_verifier] = code_verifier if code_verifier.present?
+        payload[:code_verifier] = code_verifier if Support.present?(code_verifier)
         client.post path, **payload
       end
 
@@ -52,7 +52,7 @@ module MixinBot
 
         path = '/oauth/authorize'
         pin = kwargs[:pin] || config.pin
-        raise ArgumentError, 'pin is required' if pin.blank?
+        raise ArgumentError, 'pin is required' if Support.blank?(pin)
 
         tip = tip_or_legacy_pin_payload(pin, 'TIP:OAUTH:APPROVE:', data['scopes'], data['authorization_id'])
         payload = {
@@ -102,7 +102,7 @@ module MixinBot
           end
         end
 
-        raise MixinBot::RequestError, raw if raw['error'].present?
+        raise MixinBot::RequestError, raw if Support.present?(raw['error'])
 
         raw['data']
       end

@@ -13,7 +13,7 @@ module MixinBot
       #
       def tip_or_legacy_pin_payload(pin, tip_action, *tip_params)
         p = pin
-        raise ArgumentError, 'pin is required' if p.blank?
+        raise ArgumentError, 'pin is required' if Support.blank?(p)
 
         if p.to_s.length > 6
           { pin_base64: encrypt_tip_pin(p, tip_action, *tip_params) }

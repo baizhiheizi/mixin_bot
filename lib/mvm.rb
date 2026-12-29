@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require 'active_support/all'
 require 'eth'
 
 require_relative 'mvm/bridge'

@@ -180,7 +180,7 @@ module MixinBot
     #
     def initialize(**kwargs)
       @config =
-        if kwargs.present?
+        if Support.present?(kwargs)
           MixinBot::Configuration.new(**kwargs)
         else
           MixinBot.config

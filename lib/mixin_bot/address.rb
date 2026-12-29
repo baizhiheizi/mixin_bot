@@ -51,7 +51,7 @@ module MixinBot
     end
 
     def valid?
-      address.present? && (uuid_members.present? || xin_members.present?) && threshold.present?
+      Support.present?(address) && (Support.present?(uuid_members) || Support.present?(xin_members)) && Support.present?(threshold)
     end
 
     def to_safe_recipient(amount: nil)
@@ -64,10 +64,10 @@ module MixinBot
     end
 
     def request_or_generate_ghost_keys(output_index = 0, api: MixinBot.api, trace_id: nil, spend_key: nil)
-      if xin_members.present?
+      if Support.present?(xin_members)
         MixinBot.utils.generate_xin_ghost_keys(xin_members, output_index, trace_id:, spend_key:)
       else
-        hint = trace_id.present? ? MixinBot.utils.safe_ghost_hint(trace_id, output_index) : SecureRandom.uuid
+        hint = Support.present?(trace_id) ? MixinBot.utils.safe_ghost_hint(trace_id, output_index) : SecureRandom.uuid
         api.create_safe_keys(
           { receivers: (uuid_members + xin_members).sort, index: output_index, hint: }
         )['data'].first
@@ -76,10 +76,10 @@ module MixinBot
 
     def encode
       raise ArgumentError, 'members should be an array' unless uuid_members.is_a?(Array) && xin_members.is_a?(Array)
-      raise ArgumentError, 'cannot mix UUID and XIN members' if uuid_members.present? && xin_members.present?
+      raise ArgumentError, 'cannot mix UUID and XIN members' if Support.present?(uuid_members) && Support.present?(xin_members)
 
       member_count = uuid_members.length + xin_members.length
-      validate_header(member_count, xin: xin_members.present?)
+      validate_header(member_count, xin: Support.present?(xin_members))
 
       payload = [version, threshold, member_count].pack('C*')
       uuid_members.each do |member|
@@ -91,7 +91,7 @@ module MixinBot
       xin_members.each { |member| payload << MainAddress.new(address: member).public_key }
       self.payload = payload
 
-      checksum = SHA3::Digest::SHA3_256.digest(MIX_ADDRESS_PREFIX + payload)
+      checksum = MixinBot.utils.sha3_256(MIX_ADDRESS_PREFIX + payload)
       data = MixinBot::Utils::Base58.encode(payload + checksum[0...4])
       self.address = "#{MIX_ADDRESS_PREFIX}#{data}"
 
@@ -102,17 +102,17 @@ module MixinBot
     # {#payload}. Everything after the three header bytes is either
     # +members_count+ UUID members or XIN members of 64 bytes each.
     def decode
-      if address.present?
+      if Support.present?(address)
         raise ArgumentError, 'invalid address' unless address&.start_with? MIX_ADDRESS_PREFIX
 
         data = MixinBot::Utils::Base58.decode(address[MIX_ADDRESS_PREFIX.length..])
         raise ArgumentError, 'invalid address, length invalid' if data.length < 3 + 16 + 4
 
         self.payload = data[...-4]
-        checksum = SHA3::Digest::SHA3_256.digest(MIX_ADDRESS_PREFIX + payload)[0...4]
+        checksum = MixinBot.utils.sha3_256(MIX_ADDRESS_PREFIX + payload)[0...4]
         raise ArgumentError, 'invalid address, checksum invalid' unless checksum == data[-4..]
       else
-        checksum = SHA3::Digest::SHA3_256.digest(MIX_ADDRESS_PREFIX + payload)[0...4]
+        checksum = MixinBot.utils.sha3_256(MIX_ADDRESS_PREFIX + payload)[0...4]
         data = MixinBot::Utils::Base58.encode(payload + checksum)
         self.address = "#{MIX_ADDRESS_PREFIX}#{data}"
       end
@@ -180,7 +180,7 @@ module MixinBot
       raise ArgumentError, 'invalid XIN public key length' unless public_key.is_a?(String) && public_key.bytesize == MAIN_ADDRESS_LENGTH
 
       msg = MAIN_ADDRESS_PREFIX + public_key
-      checksum = SHA3::Digest::SHA3_256.digest msg
+      checksum = MixinBot.utils.sha3_256 msg
       data = public_key + checksum[0...4]
       base58 = MixinBot::Utils::Base58.encode data
       self.address = "#{MAIN_ADDRESS_PREFIX}#{base58}"
@@ -203,7 +203,7 @@ module MixinBot
       payload = data[...-4]
 
       msg = MAIN_ADDRESS_PREFIX + payload
-      checksum = SHA3::Digest::SHA3_256.digest msg
+      checksum = MixinBot.utils.sha3_256 msg
 
       raise ArgumentError, 'invalid address' unless checksum[0...4] == data[-4..]
 
@@ -218,8 +218,8 @@ module MixinBot
     def self.burning_address
       seed = "\0" * 64
 
-      digest1 = SHA3::Digest::SHA3_256.digest seed
-      digest2 = SHA3::Digest::SHA3_256.digest digest1
+      digest1 = MixinBot.utils.sha3_256 seed
+      digest2 = MixinBot.utils.sha3_256 digest1
       src = digest1 + digest2
 
       spend_key = MixinBot::Utils.shared_public_key(seed)

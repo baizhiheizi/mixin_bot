@@ -111,7 +111,7 @@ module MixinBot
       entry = captured_posts.first.first
       assert_equal message_id, entry['message_id']
       assert_equal recipient_id, entry['recipient_id']
-      assert entry['checksum'].present?
+      assert Support.present?(entry['checksum'])
       assert_equal sessions.map { |s| s['session_id'] }.sort,
                    entry['recipient_sessions'].map { |s| s['session_id'] }.sort
       refute_equal Base64.urlsafe_encode64('hello pipeline', padding: false), entry['data_base64'],

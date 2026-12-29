@@ -71,7 +71,7 @@ module MixinBot
       def sign_collectible_request(request_id, pin = nil)
         warn_legacy_mixin_api!('LegacyCollectible#sign_collectible_request')
         pin ||= config.pin
-        raise ArgumentError, 'pin is needed for sign collectible request' if pin.blank?
+        raise ArgumentError, 'pin is needed for sign collectible request' if Support.blank?(pin)
 
         path = format('/collectibles/requests/%<request_id>s/sign', request_id:)
         payload = tip_or_legacy_pin_payload(pin, 'TIP:COLLECTIBLE:REQUEST:SIGN:', request_id)
@@ -82,7 +82,7 @@ module MixinBot
       def unlock_collectible_request(request_id, pin = nil)
         warn_legacy_mixin_api!('LegacyCollectible#unlock_collectible_request')
         pin ||= config.pin
-        raise ArgumentError, 'pin is needed for sign collectible request' if pin.blank?
+        raise ArgumentError, 'pin is needed for sign collectible request' if Support.blank?(pin)
 
         path = format('/collectibles/requests/%<request_id>s/unlock', request_id:)
         payload = tip_or_legacy_pin_payload(pin, 'TIP:COLLECTIBLE:REQUEST:UNLOCK:', request_id)
@@ -115,7 +115,7 @@ module MixinBot
               "#{COLLECTIBLE_TRANSACTION_ARGUMENTS.join(', ')} are needed for build collectible transaction"
       end
 
-      kwargs = kwargs.with_indifferent_access
+      kwargs = Support::IndifferentHash.from(kwargs)
       collectible = kwargs['collectible']
       raise 'collectible is spent' if collectible['state'] == 'spent'
 
