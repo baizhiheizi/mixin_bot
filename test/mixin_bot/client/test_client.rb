@@ -116,6 +116,53 @@ module MixinBot
       MixinBot.config.proxy = previous
     end
 
+    def test_transport_redacts_auth_headers_in_debug_logs
+      lines = []
+      transport = HTTP::Transport.new(url: 'https://api.mixin.one', debug: true, logger: ->(msg) { lines << msg })
+      WebMock.stub_request(:get, 'https://api.mixin.one/me').to_return(status: 200, body: '{}', headers: { 'Content-Type' => 'application/json' })
+
+      transport.get('/me', headers: { 'Authorization' => 'Bearer secret-token', 'Proxy-Authorization' => 'Basic abc123' })
+
+      joined = lines.join("\n")
+      refute_includes joined, 'secret-token'
+      refute_includes joined, 'abc123'
+      assert_includes joined, 'authorization: [REDACTED]'
+      assert_includes joined, 'proxy-authorization: [REDACTED]'
+    end
+
+    def test_transport_does_not_retry_post_by_default_but_allows_opt_in
+      attempts = 0
+      WebMock.stub_request(:post, 'https://api.mixin.one/items').to_return do
+        attempts += 1
+        raise Errno::ECONNRESET, 'connection reset'
+      end
+
+      transport = HTTP::Transport.new(url: 'https://api.mixin.one', retry_options: { interval: 0, randomness: 0 })
+      assert_raises(MixinBot::ConnectionError) { transport.post('/items', { ok: true }) }
+      assert_equal 1, attempts
+
+      attempts = 0
+      opt_in = HTTP::Transport.new(url: 'https://api.mixin.one', retry_options: { max: 1, interval: 0, randomness: 0, methods: %i[get post] })
+      assert_raises(MixinBot::ConnectionError) { opt_in.post('/items', { ok: true }) }
+      assert_equal 2, attempts
+    end
+
+    def test_transport_handles_non_seekable_stream_without_retrying
+      stream = Object.new
+      stream.define_singleton_method(:read) { |_len = nil| '' }
+      stream.define_singleton_method(:pos) { raise Errno::ESPIPE, 'Illegal seek' }
+
+      attempts = 0
+      WebMock.stub_request(:put, 'https://upload.example/item').to_return do
+        attempts += 1
+        raise Errno::ECONNRESET, 'reset'
+      end
+
+      transport = HTTP::Transport.new(url: 'https://upload.example', retry_options: { max: 2, interval: 0, randomness: 0 })
+      assert_raises(MixinBot::ConnectionError) { transport.put('/item', stream) }
+      assert_equal 1, attempts
+    end
+
     private
 
     def with_cleared_proxy_env

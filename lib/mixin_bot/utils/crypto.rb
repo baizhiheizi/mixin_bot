@@ -612,6 +612,8 @@ module MixinBot
 
       def sign_rs512_jwt(payload, private_key)
         rsa_key = OpenSSL::PKey.read(private_key)
+        raise ConfigurationNotValidError, 'RS512 JWT signing requires an RSA private key' unless rsa_key.is_a?(OpenSSL::PKey::RSA)
+
         claims = Support::Base64.urlsafe_encode64(JSON.generate(payload.sort.to_h), padding: false)
         signing_input = "#{RS512_JWT_HEADER}.#{claims}"
         signature = rsa_key.sign(OpenSSL::Digest.new('SHA512'), signing_input)

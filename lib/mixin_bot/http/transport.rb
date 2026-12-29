@@ -10,11 +10,15 @@ module MixinBot
   module HTTP
     # Stdlib Net::HTTP transport replacing Faraday across core, Computer, and MVM.
     class Transport
+      IDEMPOTENT_METHODS = %i[get put head options delete].freeze
+      REDACTED_HEADERS = %w[authorization proxy-authorization].freeze
+
       DEFAULT_RETRY_OPTIONS = {
         max: 2,
         interval: 0.5,
         randomness: 0.5,
-        backoff_factor: 2
+        backoff_factor: 2,
+        methods: IDEMPOTENT_METHODS
       }.freeze
 
       TIMEOUT_ERRORS = [
@@ -47,7 +51,7 @@ module MixinBot
         @raise_error = raise_error ? true : false
         @retry_options =
           if retry_options == false
-            { max: 0, interval: 0, randomness: 0, backoff_factor: 1 }
+            { max: 0, interval: 0, randomness: 0, backoff_factor: 1, methods: [] }
           else
             DEFAULT_RETRY_OPTIONS.merge(retry_options || {})
           end
@@ -104,10 +108,10 @@ module MixinBot
       def perform(verb, uri, body: nil, headers: {})
         max_retries = retry_options[:max].to_i
         attempt = 0
-        start_pos = body.pos if body.respond_to?(:read) && body.respond_to?(:pos)
+        start_pos = capture_stream_pos(body)
+        can_retry = retryable_request?(verb, body, start_pos)
 
         begin
-          rewind_body(body, start_pos) if attempt.positive?
           request = build_request(verb, uri, body:, headers:)
           log_request(verb, uri, request)
           raw_response = execute_request(uri, request)
@@ -117,18 +121,34 @@ module MixinBot
 
           response
         rescue *TIMEOUT_ERRORS => e
-          raise MixinBot::TimeoutError, e.message unless attempt < max_retries
+          raise MixinBot::TimeoutError, e.message unless can_retry && attempt < max_retries && rewind_body(body, start_pos)
 
           sleep_before_retry(attempt)
           attempt += 1
           retry
         rescue *CONNECTION_ERRORS => e
-          raise MixinBot::ConnectionError, e.message unless attempt < max_retries
+          raise MixinBot::ConnectionError, e.message unless can_retry && attempt < max_retries && rewind_body(body, start_pos)
 
           sleep_before_retry(attempt)
           attempt += 1
           retry
         end
+      end
+
+      def capture_stream_pos(body)
+        return nil unless body.respond_to?(:read) && body.respond_to?(:pos)
+
+        body.pos
+      rescue IOError, Errno::ESPIPE
+        nil
+      end
+
+      def retryable_request?(verb, body, start_pos)
+        methods = Array(retry_options[:methods]).map { |method| method.to_s.downcase.to_sym }
+        return false unless methods.include?(verb)
+        return true unless body.respond_to?(:read)
+
+        !start_pos.nil? && (body.respond_to?(:seek) || body.respond_to?(:rewind))
       end
 
       def build_request(verb, uri, body:, headers:)
@@ -175,17 +195,24 @@ module MixinBot
           end
         return nil unless total
 
-        stream.respond_to?(:pos) ? [total - stream.pos, 0].max : total
+        pos = capture_stream_pos(stream)
+        pos ? [total - pos, 0].max : total
       end
 
       def rewind_body(body, start_pos = nil)
+        return true unless body.respond_to?(:read)
+
         if start_pos && body.respond_to?(:seek)
           body.seek(start_pos)
+          true
         elsif body.respond_to?(:rewind)
           body.rewind
+          true
+        else
+          false
         end
-      rescue StandardError
-        nil
+      rescue IOError, Errno::ESPIPE
+        false
       end
 
       def execute_request(uri, request)
@@ -223,7 +250,10 @@ module MixinBot
         return unless @logger || @debug
 
         log_debug("request: #{verb.to_s.upcase} #{uri}")
-        request.each_header { |key, value| log_debug("request: #{key}: #{value.inspect}") }
+        request.each_header do |key, value|
+          logged = REDACTED_HEADERS.include?(key.downcase) ? '[REDACTED]' : value.inspect
+          log_debug("request: #{key}: #{logged}")
+        end
       end
 
       def log_response(response)

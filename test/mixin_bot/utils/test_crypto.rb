@@ -232,5 +232,14 @@ module MixinBot::Utils
       actual = MixinBot.utils.send(:sign_jwt_payload, payload, pem)
       assert_equal expected, actual
     end
+
+    def test_rs512_jwt_rejects_non_rsa_key
+      ec = OpenSSL::PKey::EC.generate('prime256v1')
+      payload = { uid: 'u-1', sid: 's-1', iat: 1_700_000_000, exp: 1_700_000_300, jti: 'jti-1', sig: 'ab' * 32, scp: 'FULL' }
+
+      assert_raises(MixinBot::ConfigurationNotValidError) do
+        MixinBot.utils.send(:sign_jwt_payload, payload, ec.to_pem)
+      end
+    end
   end
 end

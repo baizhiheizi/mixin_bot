@@ -157,13 +157,13 @@ module MixinBot
         return handle_unknown_command(cmd_name) unless spec
 
         if spec.subcommand_class
-          spec.subcommand_class.start_with_parent(rest, global_opts)
+          spec.subcommand_class.start_with_parent(rest, global_opts, exit_on_failure: exit_on_failure?)
         else
           run_command(spec, rest, global_opts, {})
         end
       end
 
-      def start_with_parent(args, parent_opts)
+      def start_with_parent(args, parent_opts, exit_on_failure: exit_on_failure?)
         local_opts, rest = extract_options(args, class_options, allow_unknown: true)
         if rest.empty? || %w[help -h --help].include?(rest.first)
           print_help(rest[1])
@@ -172,9 +172,9 @@ module MixinBot
 
         cmd_name = rest.shift
         spec = command_specs[cmd_name]
-        return handle_unknown_command(cmd_name) unless spec
+        return handle_unknown_command(cmd_name, exit_on_failure:) unless spec
 
-        run_command(spec, rest, local_opts, parent_opts)
+        run_command(spec, rest, local_opts, parent_opts, exit_on_failure:)
       end
 
       def schema_global_args
@@ -252,7 +252,7 @@ module MixinBot
         end
       end
 
-      def run_command(spec, rest, base_opts, parent_opts)
+      def run_command(spec, rest, base_opts, parent_opts, exit_on_failure: exit_on_failure?)
         cmd_opts, positional = extract_options(rest, spec.options, allow_unknown: false)
         merged = base_opts.merge(cmd_opts)
         validate_required_options!(spec.options, merged)
@@ -261,13 +261,13 @@ module MixinBot
         instance.public_send(spec.method_name, *positional)
       rescue OptionParser::ParseError, ::ArgumentError => e
         warn "Error: #{e.message}"
-        exit(1) if exit_on_failure?
+        exit(1) if exit_on_failure
         raise
       end
 
-      def handle_unknown_command(cmd_name)
+      def handle_unknown_command(cmd_name, exit_on_failure: exit_on_failure?)
         warn "Error: unknown command '#{cmd_name}'"
-        exit(1) if exit_on_failure?
+        exit(1) if exit_on_failure
       end
 
       def validate_required_options!(specs, values)
