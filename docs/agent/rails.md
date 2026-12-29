@@ -7,7 +7,7 @@
 
 ## Set up
 
-1. Add `mixin_bot` to your `Gemfile` — and add `async-websocket` if you will use Blaze (included in `mixin_bot:install` unless you pass `--skip-blaze`):
+1. Add `mixin_bot` to your `Gemfile`. If you will use Blaze (`mixin_bot:install` runs the `mixin_bot:blaze` generator unless you pass `--skip-blaze`), also add `async-websocket` to your `Gemfile` manually — neither generator modifies the `Gemfile`:
 
    ```ruby
    # Gemfile
@@ -55,7 +55,7 @@
 | Generator | Provides | Extra requirement |
 | --- | --- | --- |
 | `mixin_bot:authentication` | OmniAuth "Sign in with Mixin", `User` / `Session` / `Current` models, sessions controller | `omniauth-mixin`, `omniauth-rails_csrf_protection` (added automatically) |
-| `mixin_bot:blaze` | `MixinBot::Blaze::Router` initializer, `app/mixin/handlers/text_handler.rb`, `plugin :mixin_blaze` in `config/puma.rb` | `gem 'async-websocket', '~> 0.30'` |
+| `mixin_bot:blaze` | `MixinBot::Blaze::Router` initializer, `app/mixin/handlers/text_handler.rb`, `plugin :mixin_blaze` in `config/puma.rb` | `gem 'async-websocket', '~> 0.30'` (add manually to `Gemfile`) |
 | `mixin_bot:outputs` | `MixinOutput` receipt model and migration, `app/mixin/processors/deposit_processor.rb` | Job backend + `rails mixin_bot:poller` process |
 | `mixin_bot:transfers` | `MixinTransfer` state-machine model and migration, perform/reconcile jobs, `config/recurring.yml` | Job backend + recurring schedule (e.g. Solid Queue) |
 | `mixin_bot:notifications` | `deliver_by :mixin` Noticed channel + example `PaymentReceivedNotification` | `noticed` (added automatically) |

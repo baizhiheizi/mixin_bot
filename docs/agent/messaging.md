@@ -71,7 +71,7 @@ Each decoded frame is a Hash with `action` (for example `"CREATE_MESSAGE"`) and 
 
 ### Managed loop: `MixinBot::Blaze::Reactor`
 
-Blaze is opt-in: add `gem 'async-websocket', '~> 0.30'` to your `Gemfile` and `require 'mixin_bot/blaze'` (also required automatically by `api.blaze` and the Puma plugin). The reactor connects, requests pending messages, and runs handlers serially on its own thread (safe for per-thread resources such as ActiveRecord connections):
+Blaze is opt-in: add `gem 'async-websocket', '~> 0.30'` to your `Gemfile` and `require 'mixin_bot/blaze'` (also required automatically by `api.blaze` and the Puma plugin). The reactor runs a serial `Async` task on the calling thread (blocking until `#stop` is called from another thread): it connects, requests pending messages, and dispatches handlers one at a time rather than in concurrent fibers, so per-thread resources such as ActiveRecord connections are not shared across concurrent fibers. Callers that need thread or process isolation run `reactor.run` in a dedicated thread or child process (as the Puma plugin does in `:async` and `:fork` modes):
 
 ```ruby
 require 'mixin_bot/blaze'

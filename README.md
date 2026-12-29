@@ -133,7 +133,7 @@ See [Messaging and Blaze](https://github.com/an-lee/mixin_bot/blob/main/docs/age
 begin
   api.create_transfer(members: recipient_user_id, asset_id: 'ASSET_UUID', amount: '0.01', trace_id:)
 rescue MixinBot::RateLimitError => e
-  sleep(e.retry_after || 60) # e.throttle? is true: slow down every caller
+  sleep(Integer(e.retry_after, exception: false) || 60) # retry_after is the raw Retry-After header String; e.throttle? is true
 rescue MixinBot::NetworkError => e
   # TimeoutError / ConnectionError: outcome may be unknown — reconcile by trace_id
   warn "network error (retryable=#{MixinBot.retryable?(e)}): #{e.message}"
@@ -150,6 +150,7 @@ All errors inherit from `MixinBot::Error` (see [errors.rb](https://github.com/an
 mixinbot call me -k /path/to/keystore.json --data-only -o json
 mixinbot list transfer --limit 10 -o json
 mixinbot schema -o json
+# omit spend_key in dry-run keystores (preview prints the spend_key it receives)
 mixinbot transfer "$RECIPIENT_ID" -k /path/to/preview_keystore.json \
   --asset "$ASSET_ID" --amount '0.01' --trace "$TRACE_ID" --dry-run -o json
 ```

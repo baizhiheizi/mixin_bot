@@ -110,7 +110,7 @@ Mixin API failures raise subclasses of [`MixinBot::APIError`](../../lib/mixin_bo
 begin
   api.create_safe_transfer(members: recipient_id, asset_id: asset_id, amount: '0.01', trace_id: trace_id)
 rescue MixinBot::RateLimitError => e
-  sleep(e.retry_after || 60) # throttle? is true: slow down every caller, then retry
+  sleep(Integer(e.retry_after, exception: false) || 60) # retry_after is the raw header String; throttle? is true
 rescue MixinBot::NetworkError => e
   # TimeoutError / ConnectionError (subclasses of HttpError): outcome may be unknown — reconcile by trace_id
   warn "network error (retryable=#{MixinBot.retryable?(e)}): #{e.message}"
@@ -121,7 +121,7 @@ end
 
 - `MixinBot.retryable?(error)` is the canonical retry decision for API and transport errors (`TimeoutError`, `ConnectionError`, `NetworkError`, `TransientError`, `ServerError`, and `ResponseError` with code >= 500).
 - [`MixinBot::HTTP::Transport`](../../lib/mixin_bot/http/transport.rb) automatically retries idempotent HTTP methods (`GET`, `PUT`, `HEAD`, `OPTIONS`, `DELETE`), never `POST`. A retryable `NetworkError` on a write does not prove it failed — reconcile transfers by `trace_id` before sending again.
-- `RateLimitError#retry_after` is populated when the server sends the `Retry-After` header.
+- `RateLimitError#retry_after` stores the raw `Retry-After` header `String` (integer seconds or an HTTP-date) when sent by the server; convert it to a numeric duration before passing it to `sleep`.
 - Other `MixinBot::Error` subclasses that are **not** `APIError` (or specialize it):
   - `UtxoInsufficientError < InsufficientBalanceError` — selected UTXOs cannot cover the requested amount (`#total_input`, `#total_output`, `#output_size`).
   - `InsufficientAppBillingError` — app prepaid billing credit preflight failed before `create_user` / `create_safe_user`.
