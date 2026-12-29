@@ -17,6 +17,9 @@ module MixinBot
     option :data, type: :string, aliases: '-d', default: '{}', desc: 'JSON object of keyword arguments'
     option :force, type: :boolean, default: false, desc: 'Skip billing preflight for create_user (see -d force to override)'
     option :data_only, type: :boolean, default: false, desc: 'Print only the data field of API responses'
+    command_meta mutating: 'conditional',
+                 mutating_note: 'Mutating when METHOD matches write operations; use `mixinbot list` to inspect',
+                 output_fields: [{ 'name' => 'data', 'type' => 'object | array | string' }]
     def call(method_name, *positional)
       with_command_name('call') do
         setup_api_instance!
@@ -31,6 +34,12 @@ module MixinBot
     option :limit, type: :numeric, default: 100, desc: 'Maximum items to return'
     option :offset, type: :numeric, default: 0, desc: 'Number of items to skip'
     option :fields, type: :string, desc: 'Comma-separated fields for JSON output (name,owner)'
+    command_meta output_fields: [
+      { 'name' => 'items', 'type' => 'array' },
+      { 'name' => 'total', 'type' => 'integer' },
+      { 'name' => 'limit', 'type' => 'integer' },
+      { 'name' => 'offset', 'type' => 'integer' }
+    ]
     def list(filter = nil)
       with_command_name('list') do
         methods = CLIHelpers.api_callable_methods

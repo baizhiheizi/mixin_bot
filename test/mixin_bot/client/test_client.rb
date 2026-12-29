@@ -1,20 +1,25 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require 'mvm'
 
 module MixinBot
   class TestClient < Minitest::Test
     def test_default_configuration_applies_no_http_timeout
       client = Client.new(Configuration.new)
 
-      assert_nil client.conn.options.timeout
+      assert_nil client.conn.timeout
     end
 
-    def test_configured_http_timeout_reaches_the_faraday_connection
+    def test_configured_http_timeout_reaches_the_transport
       config = Configuration.new(http_timeout: 5)
       client = Client.new(config)
 
-      assert_equal 5, client.conn.options.timeout
+      assert_equal 5, client.conn.timeout
+      http = client.conn.build_http
+      assert_equal 5, http.open_timeout
+      assert_equal 5, http.read_timeout
+      assert_equal 5, http.write_timeout
     end
 
     def test_http_timeout_must_be_a_positive_number
@@ -29,7 +34,7 @@ module MixinBot
 
       client = Client.new(nil)
 
-      assert_equal 7, client.conn.options.timeout
+      assert_equal 7, client.conn.timeout
     ensure
       MixinBot.config.http_timeout = previous
     end
@@ -42,7 +47,7 @@ module MixinBot
       end
     end
 
-    def test_configured_proxy_reaches_faraday_and_net_http
+    def test_configured_proxy_reaches_transport_and_net_http
       config = Configuration.new(proxy: 'https://alice:s3cr3t@127.0.0.1:7890')
       client = Client.new(config)
 
@@ -51,11 +56,7 @@ module MixinBot
       assert_equal 'alice', client.conn.proxy.user
       assert_equal 's3cr3t', client.conn.proxy.password
 
-      env = client.conn.build_request(:get) do |req|
-        req.options.proxy = client.conn.proxy_for_request('/me')
-        req.url('/me')
-      end.to_env(client.conn)
-      http = Faraday::Adapter::NetHttp.new.net_http_connection(env)
+      http = client.conn.build_http(URI('https://api.mixin.one/me'))
 
       assert_equal '127.0.0.1', http.proxy_address
       assert_equal 7890, http.proxy_port

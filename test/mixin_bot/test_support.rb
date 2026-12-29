@@ -1,21 +1,39 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require 'base64'
 
 module MixinBot
   class TestSupport < Minitest::Test
     def test_blank_present_and_presence
-      [nil, false, '', '   ', "\t\n", [], {}].each do |value|
+      [nil, false, '', '   ', "\t\n", :'', :'   ', [], {}].each do |value|
         assert Support.blank?(value), "expected #{value.inspect} to be blank"
         refute Support.present?(value), "expected #{value.inspect} not to be present"
         assert_nil Support.presence(value)
       end
 
-      [true, 0, 'x', ' a ', [1], { a: 1 }].each do |value|
+      [true, 0, 'x', ' a ', :ok, [1], { a: 1 }].each do |value|
         refute Support.blank?(value), "expected #{value.inspect} not to be blank"
         assert Support.present?(value), "expected #{value.inspect} to be present"
         assert_equal value, Support.presence(value)
       end
+    end
+
+    def test_base64_matches_stdlib_and_rejects_invalid_input
+      raw = "hello\x00\xFFworld?".b
+      assert_equal Base64.encode64(raw), Support::Base64.encode64(raw)
+      assert_equal raw, Support::Base64.decode64(Support::Base64.encode64(raw))
+      assert_equal Base64.strict_encode64(raw), Support::Base64.strict_encode64(raw)
+      assert_equal raw, Support::Base64.strict_decode64(Support::Base64.strict_encode64(raw))
+      assert_equal Base64.urlsafe_encode64(raw, padding: false), Support::Base64.urlsafe_encode64(raw, padding: false)
+      assert_equal Base64.urlsafe_encode64(raw, padding: true), Support::Base64.urlsafe_encode64(raw, padding: true)
+      assert_equal raw, Support::Base64.urlsafe_decode64(Support::Base64.urlsafe_encode64(raw, padding: false))
+      assert_equal raw, Support::Base64.urlsafe_decode64(Support::Base64.urlsafe_encode64(raw, padding: true))
+      assert_equal '', Support::Base64.urlsafe_decode64('')
+      assert_raises(::ArgumentError) { Support::Base64.urlsafe_decode64('***') }
+      assert_raises(::ArgumentError) { Support::Base64.urlsafe_decode64('a') }
+      assert_raises(::ArgumentError) { Support::Base64.urlsafe_decode64('ab+c') }
+      assert_raises(::ArgumentError) { Support::Base64.urlsafe_decode64("ab\nc") }
     end
 
     def test_compact_blank_and_key_helpers

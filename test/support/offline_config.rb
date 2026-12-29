@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require 'digest'
-require 'jose'
 
 module OfflineConfig
   module_function
@@ -16,19 +15,19 @@ module OfflineConfig
 
   def session_private_key_hex
     seed = Digest::SHA256.digest('mixin_bot:test:session:v2')[0, 32]
-    kp = JOSE::JWA::Ed25519.keypair(seed)
+    kp = MixinBot.utils.ed25519_keypair(seed)
     kp[1].unpack1('H*')
   end
 
   def server_public_key_hex
     seed = Digest::SHA256.digest('mixin_bot:test:session:v2')[0, 32]
-    kp = JOSE::JWA::Ed25519.keypair(seed)
+    kp = MixinBot.utils.ed25519_keypair(seed)
     kp[0].unpack1('H*')
   end
 
   def spend_key_hex
     seed = Digest::SHA256.digest('mixin_bot:test:spend:v2')[0, 32]
-    kp = JOSE::JWA::Ed25519.keypair(seed)
+    kp = MixinBot.utils.ed25519_keypair(seed)
     kp[1].unpack1('H*')
   end
 

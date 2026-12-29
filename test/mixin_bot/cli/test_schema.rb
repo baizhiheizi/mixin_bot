@@ -15,6 +15,10 @@ module MixinBot
       assert_includes names, 'list'
       assert_includes names, 'schema'
       assert_includes names, 'transfer'
+      assert_includes names, 'legacy-transfer'
+      assert_includes names, 'utils'
+      assert_includes names, 'utils call'
+      assert_includes names, 'utils list'
 
       global_names = body.dig('data', 'commands').first.fetch('global_args').map { |a| a['name'] }
       assert_includes global_names, '--proxy'

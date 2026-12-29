@@ -31,9 +31,9 @@ module MixinBot
           key
         else
           begin
-            Base64.urlsafe_decode64(compact)
+            Support::Base64.urlsafe_decode64(compact)
           rescue ::ArgumentError
-            Base64.strict_decode64(compact)
+            Support::Base64.strict_decode64(compact)
           end
         end
       end

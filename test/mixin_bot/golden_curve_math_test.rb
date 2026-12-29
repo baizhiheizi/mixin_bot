@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require 'jose'
 
 module MixinBot
   ##
@@ -226,7 +227,7 @@ module MixinBot
 
     # Anything libsodium accepts must not reach the pure-Ruby curve math.
     def test_valid_inputs_do_not_touch_the_ruby_curve_math
-      refusing = ->(name) { ->(*_args) { raise "pure-Ruby JOSE curve math was called: #{name}" } }
+      refusing = ->(name) { ->(*_args) { raise "pure-Ruby Ed25519Fallback curve math was called: #{name}" } }
       message = @data['encrypted_messages'][0]
       recipient = message['recipients'][0]
       signed = @data['sign_safe_transaction'][0]
@@ -237,35 +238,38 @@ module MixinBot
       seed_random_bytes = ->(_n) { fixed_seed }
 
       with_singleton_methods(
-        JOSE::JWA::Ed25519,
-        keypair: refusing.call('Ed25519.keypair'), sign: refusing.call('Ed25519.sign'), pk_to_curve25519: refusing.call('Ed25519.pk_to_curve25519')
+        MixinBot::Utils::Ed25519Fallback,
+        ed25519_keypair: refusing.call('ed25519_keypair'),
+        ed25519_sign: refusing.call('ed25519_sign'),
+        pk_to_curve25519: refusing.call('pk_to_curve25519'),
+        sk_to_curve25519: refusing.call('sk_to_curve25519'),
+        x25519: refusing.call('x25519'),
+        base_mult: refusing.call('base_mult'),
+        point_mult: refusing.call('point_mult'),
+        add_points: refusing.call('add_points')
       ) do
-        with_singleton_methods(JOSE::JWA::X25519, shared_secret: refusing.call('X25519.shared_secret')) do
-          with_singleton_methods(JOSE::JWA::Edwards25519Point, stdbase: refusing.call('Edwards25519Point.stdbase')) do
-            public_key, signing_key = MixinBot.utils.ed25519_keypair(seed)
-            curve_key = MixinBot.utils.ed25519_pk_to_curve25519(public_key)
-            MixinBot.utils.ed25519_sign('message', signing_key)
-            MixinBot.utils.x25519(JOSE::JWA::Ed25519.secret_to_curve25519(seed), curve_key)
-            MixinBot.utils.shared_public_key(signing_key)
-            MixinBot.utils.sign('message', key: seed)
-            MixinBot.utils.multiply_keys(public_key: peer, private_key: seed)
-            MixinBot.utils.derive_ghost_public_key(seed, peer, public_key, 1)
+        public_key, signing_key = MixinBot.utils.ed25519_keypair(seed)
+        curve_key = MixinBot.utils.ed25519_pk_to_curve25519(public_key)
+        MixinBot.utils.ed25519_sign('message', signing_key)
+        MixinBot.utils.x25519(MixinBot.utils.ed25519_secret_to_curve25519(seed), curve_key)
+        MixinBot.utils.shared_public_key(signing_key)
+        MixinBot.utils.sign('message', key: seed)
+        MixinBot.utils.multiply_keys(public_key: peer, private_key: seed)
+        MixinBot.utils.derive_ghost_public_key(seed, peer, public_key, 1)
 
-            ciphertext = message_api.encrypt_message(message['data'], sessions(message), sk: unhex(message['sk']), pk: unhex(message['pk']))
-            assert_equal Base64.urlsafe_decode64(message['data']), Base64.urlsafe_decode64(message_api.decrypt_message(ciphertext, sk: unhex(recipient['sk']), si: recipient['si']))
+        ciphertext = message_api.encrypt_message(message['data'], sessions(message), sk: unhex(message['sk']), pk: unhex(message['pk']))
+        assert_equal Base64.urlsafe_decode64(message['data']), Base64.urlsafe_decode64(message_api.decrypt_message(ciphertext, sk: unhex(recipient['sk']), si: recipient['si']))
 
-            SIGN_SAFE_TRANSACTION.bind_call(
-              message_api,
-              raw: signed['raw'], utxos: signed['utxos'].map { |utxo| Support::IndifferentHash.from(utxo) },
-              request: { 'views' => canonical_views(signed) }, spend_key: signed['spend_key']
-            )
-            with_singleton_methods(SecureRandom, random_bytes: seed_random_bytes) do
-              MixAddress.new(members: [xin], threshold: 1).request_or_generate_ghost_keys(1, api: message_api)
-            end
-            message_api.generate_shared_key_with_server
-            message_api.encrypt_tip_pin(signing_key, 'TIP:VERIFY:', '123')
-          end
+        SIGN_SAFE_TRANSACTION.bind_call(
+          message_api,
+          raw: signed['raw'], utxos: signed['utxos'].map { |utxo| Support::IndifferentHash.from(utxo) },
+          request: { 'views' => canonical_views(signed) }, spend_key: signed['spend_key']
+        )
+        with_singleton_methods(SecureRandom, random_bytes: seed_random_bytes) do
+          MixAddress.new(members: [xin], threshold: 1).request_or_generate_ghost_keys(1, api: message_api)
         end
+        message_api.generate_shared_key_with_server
+        message_api.encrypt_tip_pin(signing_key, 'TIP:VERIFY:', '123')
       end
     end
 

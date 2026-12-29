@@ -9,7 +9,7 @@ module MixinBot
       def upgrade_legacy_user(keystore)
         kl = Support::IndifferentHash.from(keystore)
         priv = OpenSSL::PKey::RSA.new(kl[:private_key])
-        token = Base64.decode64(kl[:pin_token])
+        token = Support::Base64.decode64(kl[:pin_token])
         # Use string keys with the dash form (`'oaep-label'`) for Ruby 4.0
         # compatibility; the underscore form `oaep_label` is no longer
         # recognized by the OpenSSL EVP_PKEY_CTX in Ruby 4.0.
@@ -39,10 +39,10 @@ module MixinBot
         pub_ed25519 = RbNaCl::Signatures::Ed25519::SigningKey.new(seed).verify_key.to_bytes
 
         payload = {
-          session_secret_legacy: Base64.urlsafe_encode64(pub_bytes, padding: false),
-          session_secret: Base64.urlsafe_encode64(pub_ed25519, padding: false),
+          session_secret_legacy: Support::Base64.urlsafe_encode64(pub_bytes, padding: false),
+          session_secret: Support::Base64.urlsafe_encode64(pub_ed25519, padding: false),
           session_id: kl[:session_id],
-          pin: Base64.urlsafe_encode64(ciphertext, padding: false)
+          pin: Support::Base64.urlsafe_encode64(ciphertext, padding: false)
         }
 
         result = client.post '/legacy/users', **payload, access_token: ''

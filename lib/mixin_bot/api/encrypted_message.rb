@@ -230,7 +230,7 @@ module MixinBot
       # session, then the GCM nonce, ciphertext and tag. Returns it base64url-encoded.
       def encrypt_message(data, sessions = [], sk: nil, pk: nil) # rubocop:disable Naming/MethodParameterName
         keys = prepare_message_keys(sessions, seed: sk, public_key: pk)
-        encrypt_message_bytes(Base64.urlsafe_decode64(data), keys)
+        encrypt_message_bytes(Support::Base64.urlsafe_decode64(data), keys)
       end
 
       private
@@ -268,7 +268,7 @@ module MixinBot
       def message_sender_keys(seed = nil, public_key = nil)
         seed ||= config.session_private_key[0...32]
         public_key ||= config.session_private_key[32...]
-        [JOSE::JWA::Ed25519.secret_to_curve25519(seed), MixinBot.utils.ed25519_pk_to_curve25519(public_key)]
+        [MixinBot.utils.ed25519_secret_to_curve25519(seed), MixinBot.utils.ed25519_pk_to_curve25519(public_key)]
       end
 
       def prepare_message_keys(sessions, sender: nil, seed: nil, public_key: nil)
@@ -280,7 +280,7 @@ module MixinBot
         curve_secret, curve_public = sender || message_sender_keys(seed, public_key)
         header = [1, sessions.size].pack('Cv') << curve_public
         slots = sessions.map do |session|
-          session_key = Base64.urlsafe_decode64(session['public_key'])
+          session_key = Support::Base64.urlsafe_decode64(session['public_key'])
           [packed_message_session(session['session_id']), MixinBot.utils.message_shared_key(curve_secret, session_key)]
         end
         [header, slots]
@@ -310,7 +310,7 @@ module MixinBot
 
         bytes << nonce << encrypter.update(data) << encrypter.final << encrypter.auth_tag
 
-        Base64.urlsafe_encode64 bytes, padding: false
+        Support::Base64.urlsafe_encode64 bytes, padding: false
       end
 
       public
@@ -328,7 +328,7 @@ module MixinBot
       #
       def decrypt_message(data, sk: nil, si: nil) # rubocop:disable Naming/MethodParameterName
         begin
-          bytes = Base64.urlsafe_decode64 data
+          bytes = Support::Base64.urlsafe_decode64 data
         rescue ::ArgumentError => e
           raise DecryptionError, e.message
         end
@@ -367,7 +367,7 @@ module MixinBot
         decrypter = OpenSSL::Cipher.new('AES-256-CBC').decrypt
         decrypter.padding = 0
         decrypter.key = MixinBot.utils.message_shared_key(
-          JOSE::JWA::Ed25519.secret_to_curve25519(secret), bytes.byteslice(3, 32)
+          MixinBot.utils.ed25519_secret_to_curve25519(secret), bytes.byteslice(3, 32)
         )
         decrypter.iv = bytes.byteslice(offset + 16, 16)
         wrapped_key = decrypter.update(bytes.byteslice(offset + 32, 32)) + decrypter.final
@@ -382,7 +382,7 @@ module MixinBot
         plaintext = decrypter.update(ciphertext) + decrypter.final
         raise DecryptionError, 'invalid encrypted message ciphertext' unless padding_valid
 
-        Base64.urlsafe_encode64(plaintext)
+        Support::Base64.urlsafe_encode64(plaintext)
       rescue OpenSSL::Cipher::CipherError, OpenSSL::BNError
         raise DecryptionError, 'invalid encrypted message ciphertext'
       rescue ::ArgumentError => e

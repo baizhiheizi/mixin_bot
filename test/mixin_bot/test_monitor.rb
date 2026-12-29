@@ -9,7 +9,7 @@ module MixinBot
       assert Monitor.check_retryable_error(TransientError.new(code: 10_105, description: 'locked'))
       assert Monitor.check_retryable_error(ServerError.new(code: 500, description: 'error'))
       refute Monitor.check_retryable_error(RateLimitError.new(code: 429, description: 'limit'))
-      assert Monitor.check_retryable_error(Faraday::TimeoutError.new('timeout'))
+      assert Monitor.check_retryable_error(TimeoutError.new('timeout'))
     end
   end
 end

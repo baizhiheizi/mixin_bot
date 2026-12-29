@@ -6,23 +6,23 @@
 #
 module EncryptedMessageStubHelpers
   def make_sessions(user_id)
-    keypair = JOSE::JWA::Ed25519.keypair
+    keypair = MixinBot.utils.ed25519_keypair
     [
       {
         'user_id' => user_id,
         'session_id' => SecureRandom.uuid,
-        'public_key' => Base64.urlsafe_encode64(JOSE::JWA::Ed25519.pk_to_curve25519(keypair[0]), padding: false)
+        'public_key' => MixinBot::Support::Base64.urlsafe_encode64(MixinBot.utils.ed25519_pk_to_curve25519(keypair[0]), padding: false)
       }
     ]
   end
 
   def make_sessions_with_keypair(user_id)
-    keypair = JOSE::JWA::Ed25519.keypair
+    keypair = MixinBot.utils.ed25519_keypair
     sessions = [
       {
         'user_id' => user_id,
         'session_id' => SecureRandom.uuid,
-        'public_key' => Base64.urlsafe_encode64(JOSE::JWA::Ed25519.pk_to_curve25519(keypair[0]), padding: false)
+        'public_key' => MixinBot::Support::Base64.urlsafe_encode64(MixinBot.utils.ed25519_pk_to_curve25519(keypair[0]), padding: false)
       }
     ]
     [sessions, keypair]

@@ -52,7 +52,7 @@ module MixinBot
         ensure_app_billing_credit!(force:, increment:)
 
         keypair = MixinBot.utils.ed25519_keypair key
-        session_secret = Base64.urlsafe_encode64 keypair[0], padding: false
+        session_secret = Support::Base64.urlsafe_encode64 keypair[0], padding: false
         private_key = keypair[1].unpack1('H*')
 
         path = '/users'
@@ -167,7 +167,7 @@ module MixinBot
         # actually computes SHA3-256, so +MixinBot.utils.sha3_256_hex+ is the
         # correct match. See bot-api-go-client safe_user.go +RegisterSafeBareUser+.
         app_id_hash = MixinBot.utils.sha3_256_hex config.app_id
-        signature = Base64.urlsafe_encode64(
+        signature = Support::Base64.urlsafe_encode64(
           MixinBot.utils.ed25519_sign([app_id_hash].pack('H*'), keypair[1]),
           padding: false
         )

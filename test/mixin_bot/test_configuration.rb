@@ -100,7 +100,7 @@ module MixinBot
       config = Configuration.new(server_public_key: wrapped)
 
       assert_equal [hex].pack('H*'), config.server_public_key
-      assert_equal JOSE::JWA::Ed25519.pk_to_curve25519(config.server_public_key),
+      assert_equal MixinBot.utils.ed25519_pk_to_curve25519(config.server_public_key),
                    config.server_public_key_curve25519
       refute_equal config.server_public_key, config.server_public_key_curve25519
     end

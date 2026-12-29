@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require 'mvm'
 
 module MixinBot
   class OfficialCoreParityTest < Minitest::Test

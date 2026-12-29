@@ -2,15 +2,9 @@ PATH
   remote: .
   specs:
     mixin_bot (4.0.0)
-      async (~> 2.0)
-      async-websocket (~> 0.30)
+      bigdecimal (>= 3.1)
       blake3-rb (~> 1.5)
-      eth (>= 0.5.17, < 0.6)
-      faraday (~> 2)
-      faraday-retry (~> 2)
-      jose (~> 1.1)
       rbnacl (~> 7.1)
-      thor (~> 1.0)
 
 GEM
   remote: https://rubygems.org/
@@ -109,14 +103,6 @@ GEM
       openssl (~> 3.3)
       rbsecp256k1 (~> 6.0)
       scrypt (~> 3.0)
-    faraday (2.17.0)
-      faraday-net_http (>= 2.0, < 3.6)
-      json
-      logger
-    faraday-net_http (3.5.0)
-      net-http (~> 0.5)
-    faraday-retry (2.4.0)
-      faraday (~> 2.0)
     fastimage (2.4.3)
     ffi (1.17.4)
     ffi (1.17.4-x86_64-linux-gnu)
@@ -175,11 +161,6 @@ GEM
       minitest (>= 5.0, < 7)
       ruby-progressbar
     minitest-stub-const (0.6)
-    net-http (0.11.1)
-      net-protocol (>= 0.3.0)
-      uri (>= 0.11.1)
-    net-protocol (0.4.0)
-      timeout
     nio4r (2.7.5)
     nokogiri (1.19.7)
       mini_portile2 (~> 2.8.2)
@@ -297,7 +278,6 @@ GEM
     sorted_set (1.1.0)
       rbtree
     thor (1.5.0)
-    timeout (0.6.1)
     tsort (0.2.0)
     tzinfo (2.0.6)
       concurrent-ruby (~> 1.0)
@@ -320,9 +300,13 @@ PLATFORMS
 
 DEPENDENCIES
   activejob
+  async (~> 2.0)
+  async-websocket (~> 0.30)
   base58
   benchmark
+  eth (>= 0.5.17, < 0.6)
   fastimage
+  jose (~> 1.1)
   minitest-reporters
   minitest-stub-const
   mixin_bot!

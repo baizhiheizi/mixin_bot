@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require 'mvm'
 
 module MVM
   class TestMvm < Minitest::Test
@@ -72,19 +73,16 @@ module MVM
       MixinBot.config.debug = false
       MixinBot.config.http_timeout = 12
       quiet_client = MVM::Client.new('bridge.mvm.dev')
-      refute_includes quiet_client.conn.builder.handlers, Faraday::Response::Logger
-      assert_equal 12, quiet_client.conn.options.timeout
-
-      json_handler = quiet_client.conn.builder.handlers.find { |h| h == Faraday::Response::Json }
-      refute_nil json_handler
-      assert_equal({ parser_options: { decoder: [MixinBot::JSONDecoder, :parse] } },
-                   json_handler.instance_variable_get(:@kwargs))
+      assert_instance_of MixinBot::HTTP::Transport, quiet_client.conn
+      assert_equal false, quiet_client.conn.debug
+      assert_equal 12, quiet_client.conn.timeout
+      assert_equal true, quiet_client.conn.raise_error
 
       MixinBot.config.debug = true
       MixinBot.config.http_timeout = nil
       debug_client = MVM::Client.new('bridge.mvm.dev')
-      assert_includes debug_client.conn.builder.handlers, Faraday::Response::Logger
-      assert_nil debug_client.conn.options.timeout
+      assert_equal true, debug_client.conn.debug
+      assert_nil debug_client.conn.timeout
     ensure
       MixinBot.config.debug = prev_debug
       MixinBot.config.http_timeout = prev_timeout
@@ -134,12 +132,12 @@ module MVM
       MixinBot.config.debug = true
       conn2 = client.conn
       refute_same conn1, conn2
-      assert_includes conn2.builder.handlers, Faraday::Response::Logger
+      assert_equal true, conn2.debug
 
       MixinBot.config.http_timeout = 25
       conn3 = client.conn
       refute_same conn2, conn3
-      assert_equal 25, conn3.options.timeout
+      assert_equal 25, conn3.timeout
       assert_same conn3, client.conn
     ensure
       MixinBot.config.debug = prev_debug

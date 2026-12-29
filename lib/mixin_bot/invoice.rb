@@ -55,7 +55,7 @@ module MixinBot
       checksum = MixinBot.utils.sha3_256(INVOICE_PREFIX + payload)[0...4]
 
       # Combine everything and encode to base64
-      self.address = INVOICE_PREFIX + Base64.urlsafe_encode64(payload + checksum, padding: false)
+      self.address = INVOICE_PREFIX + Support::Base64.urlsafe_encode64(payload + checksum, padding: false)
     end
 
     # Reads the payload through a {Utils::Cursor}; a payload that ends before
@@ -64,7 +64,7 @@ module MixinBot
       prefix = address[0..2]
       raise MixinBot::InvalidInvoiceFormatError, 'invalid invoice prefix' unless prefix == INVOICE_PREFIX
 
-      data = Base64.urlsafe_decode64(address[3..])
+      data = Support::Base64.urlsafe_decode64(address[3..])
       raise MixinBot::InvalidInvoiceFormatError, 'invalid invoice payload size' if data.size < 3 + 23 + 1
 
       payload = data[...-4]

@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-require 'base64'
 require 'uri'
+require_relative 'support/base64'
 
 module MixinBot
   ##
@@ -132,13 +132,20 @@ module MixinBot
     def basic_auth_header
       return nil if user.nil?
 
-      "Basic #{Base64.strict_encode64("#{user}:#{password}")}"
+      "Basic #{MixinBot::Support::Base64.strict_encode64("#{user}:#{password}")}"
     end
 
     def faraday_options
       opts = { uri: uri }
       opts[:user] = user unless user.nil?
       opts[:password] = password unless password.nil?
+      opts
+    end
+
+    def net_http_options
+      opts = { proxy_address: hostname, proxy_port: port, proxy_use_ssl: https? }
+      opts[:proxy_user] = user unless user.nil?
+      opts[:proxy_pass] = password unless password.nil?
       opts
     end
 

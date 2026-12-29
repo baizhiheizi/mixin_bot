@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module MixinBot
-  class UtilsCLI < Thor
+  class UtilsCLI < CLIRunner::Base
     include CLIOutput
     include CLIHelpers
 

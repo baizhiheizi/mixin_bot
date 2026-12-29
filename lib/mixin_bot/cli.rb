@@ -1,17 +1,17 @@
 # frozen_string_literal: true
 
 require_relative '../mixin_bot'
-require 'thor'
 require 'yaml'
 require 'json'
 
 require_relative 'cli/base'
 require_relative 'cli/errors'
 require_relative 'cli/output'
+require_relative 'cli/runner'
 require_relative 'cli/schema'
 
 module MixinBot
-  class CLI < Thor
+  class CLI < CLIRunner::Base
     include CLIHelpers
     include CLIOutput
 
@@ -25,6 +25,7 @@ module MixinBot
     attr_reader :keystore, :api_instance
 
     desc 'version', 'Display MixinBot version'
+    command_meta output_fields: [{ 'name' => 'version', 'type' => 'string' }]
     def version
       with_command_name('version') do
         emit_success({ 'version' => MixinBot::VERSION }, command: 'version')

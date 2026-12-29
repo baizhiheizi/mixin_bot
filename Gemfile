@@ -5,10 +5,15 @@ source 'https://rubygems.org'
 gemspec
 
 gem 'activejob' # dev-only: outputs poller ProcessingJob tests
+gem 'async', '~> 2.0' # dev-only: optional Blaze WebSocket reactor tests
+gem 'async-websocket', '~> 0.30' # dev-only: optional Blaze WebSocket reactor tests
 # dev-only: the oracle the gem's own MixinBot::Utils::Base58 is checked against
 gem 'base58'
 gem 'benchmark' # dev-only: used by benchmark/batches.rb (not a default gem on Ruby 4)
+# 0.5.17+ pulls openssl ~> 3.3 (works on Ruby 4); older 0.5.x pinned openssl < 4 and broke Ruby 4.
+gem 'eth', '>= 0.5.17', '< 0.6' # dev-only: optional MVM tests
 gem 'fastimage'
+gem 'jose', '~> 1.1' # dev-only: oracle tests for curve math, JWT, and OAEP decrypt
 gem 'minitest-reporters'
 gem 'minitest-stub-const'
 gem 'pry'

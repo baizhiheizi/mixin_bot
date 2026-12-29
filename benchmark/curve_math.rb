@@ -13,6 +13,8 @@
 # default iteration count is low; raise it with ITERATIONS= for finer times.
 
 require 'bundler/setup'
+require 'base64'
+require 'jose'
 $LOAD_PATH.unshift File.expand_path(ARGV.fetch(0)) if ARGV[0]
 
 require 'mixin_bot'
@@ -101,10 +103,15 @@ raw = MixinBot::Transaction.new(
   inputs: [{ 'hash' => '11' * 32, 'index' => 0 }],
   outputs: [{ 'type' => 0, 'amount' => '1.5', 'keys' => [hex(alice[0])], 'mask' => '22' * 32, 'script' => 'fffe01' }]
 ).encode.hex
-spend_scalar = JOSE::JWA::FieldElement.new(
-  JOSE::JWA::X25519.clamp_scalar(Digest::SHA512.digest(spend_seed)[...32]).x, JOSE::JWA::Edwards25519Point::L
-)
-utxo_key = (MixinBot.utils.scalar_from_bytes(views[0]) + spend_scalar).to_bytes(JOSE::JWA::Edwards25519Point::B)
+if defined?(MixinBot::Utils::Scalar)
+  spend_scalar = MixinBot::Utils::Scalar.clamp(Digest::SHA512.digest(spend_seed)[...32])
+  utxo_key = (MixinBot.utils.scalar_from_bytes(views[0]) + spend_scalar).to_bytes(256)
+else
+  spend_scalar = JOSE::JWA::FieldElement.new(
+    JOSE::JWA::X25519.clamp_scalar(Digest::SHA512.digest(spend_seed)[...32]).x, JOSE::JWA::Edwards25519Point::L
+  )
+  utxo_key = (MixinBot.utils.scalar_from_bytes(views[0]) + spend_scalar).to_bytes(JOSE::JWA::Edwards25519Point::B)
+end
 utxo = { 'transaction_hash' => '11' * 32, 'output_index' => 0, 'keys' => [hex(peer[0]), hex(MixinBot.utils.shared_public_key(utxo_key))] }
 utxos = [utxo]
 views_hex = views.map { |view| hex(view) }

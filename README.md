@@ -15,7 +15,13 @@ Ruby **4.0 or later** is required.
 gem 'mixin_bot'
 ```
 
-Run `bundle install`, or `gem install mixin_bot` to get the `mixinbot` executable without Bundler. The optional `mixin` kernel-node binary is needed only by the experimental `node` subcommands and the `encode_raw_transaction_native` / `decode_raw_transaction_native` methods.
+Run `bundle install`, or `gem install mixin_bot` to get the `mixinbot` executable without Bundler. Core runtime dependencies are only `rbnacl`, `blake3-rb` (plus `ffi`), and `bigdecimal` — HTTP uses stdlib `Net::HTTP`, JWT/OAEP use OpenSSL, and the CLI uses stdlib `OptionParser`.
+
+Optional integrations are opt-in:
+
+- **Blaze WebSocket** (`api.blaze`, `MixinBot::Blaze::Reactor`, Puma plugin): add `gem 'async-websocket', '~> 0.30'` and `require 'mixin_bot/blaze'` (also lazy-loaded by `api.blaze` and `api.authorize_code`).
+- **MVM** (`MVM.bridge`, `MVM.nft`, `MVM.registry`, `MVM.scan`): add `gem 'eth', '>= 0.5.17', '< 0.6'` and `require 'mixin_bot/mvm'`.
+- **Native kernel-node commands**: install the optional `mixin` binary for experimental `node` subcommands and `encode_raw_transaction_native` / `decode_raw_transaction_native`.
 
 ## Quick start
 

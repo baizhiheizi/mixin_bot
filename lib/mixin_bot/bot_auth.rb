@@ -34,7 +34,7 @@ module MixinBot
         data = "#{timestamp}#{method}#{uri}"
         data += body.to_s if Support.present?(body)
         digest = OpenSSL::HMAC.digest('SHA256', shared_key, data)
-        Base64.urlsafe_encode64(@api.config.app_id.b + digest, padding: false)
+        MixinBot::Support::Base64.urlsafe_encode64(@api.config.app_id.b + digest, padding: false)
       end
 
       private
@@ -47,7 +47,7 @@ module MixinBot
         session = Array(sessions).first
         raise MixinBot::NotFoundError, "no session for #{user_id}" if session.nil?
 
-        u_pk = Base64.urlsafe_decode64(session['public_key'])
+        u_pk = MixinBot::Support::Base64.urlsafe_decode64(session['public_key'])
         sk = @api.config.session_private_key_curve25519
         shared = MixinBot.utils.x25519(sk, u_pk[0, 32])
         @cache.put(user_id, shared)

@@ -136,17 +136,18 @@ module MixinBot
       # @param signing_key [String] 64-byte Ed25519 signing key
       # @return [String, nil] the token, or nil for a key libsodium does not sign with
       #
-      ED25519_JWT_HEADER = Base64.urlsafe_encode64('{"alg":"EdDSA","typ":"JWT"}', padding: false).freeze
+      ED25519_JWT_HEADER = Support::Base64.urlsafe_encode64('{"alg":"EdDSA","typ":"JWT"}', padding: false).freeze
+      RS512_JWT_HEADER = Support::Base64.urlsafe_encode64('{"alg":"RS512","typ":"JWT"}', padding: false).freeze
 
       def ed25519_jwt(payload, signing_key)
-        claims = Base64.urlsafe_encode64(JSON.generate(payload.sort.to_h), padding: false)
+        claims = Support::Base64.urlsafe_encode64(JSON.generate(payload.sort.to_h), padding: false)
         signing_input = "#{ED25519_JWT_HEADER}.#{claims}"
         # libsodium only, so that a key it does not sign with leaves the token
-        # to the JOSE path instead of raising here
+        # to the pure-Ruby fallback instead of raising here
         signature = Sodium.ed25519_sign(signing_input, signing_key)
         return unless signature
 
-        "#{signing_input}.#{Base64.urlsafe_encode64(signature, padding: false)}"
+        "#{signing_input}.#{Support::Base64.urlsafe_encode64(signature, padding: false)}"
       end
 
       ##
@@ -160,7 +161,7 @@ module MixinBot
       #   MixinBot.utils.oauth_code_challenge(verifier)
       #
       def oauth_code_challenge(verifier)
-        Base64.urlsafe_encode64 Digest::SHA256.digest(verifier), padding: false
+        Support::Base64.urlsafe_encode64 Digest::SHA256.digest(verifier), padding: false
       end
 
       ##
@@ -180,8 +181,8 @@ module MixinBot
         public_key, signing_key = ed25519_keypair
 
         {
-          private_key: Base64.urlsafe_encode64(signing_key, padding: false),
-          public_key: Base64.urlsafe_encode64(public_key, padding: false)
+          private_key: Support::Base64.urlsafe_encode64(signing_key, padding: false),
+          public_key: Support::Base64.urlsafe_encode64(public_key, padding: false)
         }
       end
 
@@ -216,7 +217,7 @@ module MixinBot
       #
       def ed25519_keypair(seed = nil)
         seed ||= SecureRandom.random_bytes(32)
-        Sodium.ed25519_keypair(seed) || JOSE::JWA::Ed25519.keypair(seed)
+        Sodium.ed25519_keypair(seed) || Ed25519Fallback.ed25519_keypair(seed)
       end
 
       ##
@@ -228,7 +229,7 @@ module MixinBot
       # @raise [ArgumentError] if +signing_key+ is not 64 bytes
       #
       def ed25519_sign(message, signing_key)
-        Sodium.ed25519_sign(message, signing_key) || JOSE::JWA::Ed25519.sign(message, signing_key)
+        Sodium.ed25519_sign(message, signing_key) || Ed25519Fallback.ed25519_sign(message, signing_key)
       end
 
       ##
@@ -239,7 +240,21 @@ module MixinBot
       # @raise [ArgumentError] if +public_key+ is not a valid point
       #
       def ed25519_pk_to_curve25519(public_key)
-        Sodium.ed25519_pk_to_curve25519(public_key) || JOSE::JWA::Ed25519.pk_to_curve25519(public_key)
+        Sodium.ed25519_pk_to_curve25519(public_key) || Ed25519Fallback.pk_to_curve25519(public_key)
+      end
+
+      ##
+      # The Curve25519 private key of a 64-byte Ed25519 signing key.
+      #
+      def ed25519_sk_to_curve25519(signing_key)
+        Sodium.ed25519_sk_to_curve25519(signing_key) || Ed25519Fallback.sk_to_curve25519(signing_key)
+      end
+
+      ##
+      # The Curve25519 private key of a 32-byte Ed25519 seed.
+      #
+      def ed25519_secret_to_curve25519(seed)
+        Ed25519Fallback.secret_to_curve25519(seed)
       end
 
       ##
@@ -251,7 +266,7 @@ module MixinBot
       # @raise [ArgumentError] if either argument is not 32 bytes
       #
       def x25519(scalar, point)
-        Sodium.x25519(scalar, point) || JOSE::JWA::X25519.shared_secret(point, scalar)
+        Sodium.x25519(scalar, point) || Ed25519Fallback.x25519(scalar, point)
       end
 
       def message_shared_key(scalar, point)
@@ -281,14 +296,10 @@ module MixinBot
       # Used internally for cryptographic calculations.
       #
       # @param raw [String] raw bytes
-      # @return [JOSE::JWA::FieldElement] the scalar value
+      # @return [MixinBot::Utils::Scalar] the scalar value
       #
       def scalar_from_bytes(raw)
-        JOSE::JWA::FieldElement.new(
-          # https://github.com/potatosalad/ruby-jose/blob/e1be589b889f1e59ac233a5d19a3fa13f1e4b8a0/lib/jose/jwa/x25519.rb#L122C14-L122C48
-          OpenSSL::BN.new(raw.reverse, 2),
-          JOSE::JWA::Edwards25519Point::L
-        )
+        Scalar.from_bytes(raw)
       end
 
       def sign(msg, key:)
@@ -452,7 +463,7 @@ module MixinBot
 
       # decrypt the encrpted pin, just for test
       def decrypt_pin(msg, shared_key:)
-        msg = Base64.urlsafe_decode64(msg)
+        msg = Support::Base64.urlsafe_decode64(msg)
         decode_cipher = OpenSSL::Cipher.new('AES-256-CBC').decrypt
         decode_cipher.iv = msg.byteslice(0, 16)
         decode_cipher.key = shared_key
@@ -478,7 +489,7 @@ module MixinBot
         aes.key = shared_key
         iv = aes.random_iv
         aes.iv = iv
-        Base64.urlsafe_encode64(iv + aes.update(plaintext) + aes.final, padding: false)
+        Support::Base64.urlsafe_encode64(iv + aes.update(plaintext) + aes.final, padding: false)
       end
 
       def tip_public_key(key, counter: 0)
@@ -524,13 +535,9 @@ module MixinBot
       end
 
       def valid_xin_point?(encoded)
-        point = JOSE::JWA::Edwards25519Point.stdbase.decode(encoded) unless Sodium::CORE
         return Sodium.ed25519_point?(encoded) if Sodium::CORE
 
-        point.encode == encoded && encoded != Sodium::IDENTITY &&
-          (point * JOSE::JWA::Edwards25519Point::L).encode == Sodium::IDENTITY
-      rescue ::ArgumentError, OpenSSL::BNError
-        false
+        Ed25519Fallback.valid_point?(encoded)
       end
 
       def multiply_keys(public_key:, private_key:)
@@ -541,9 +548,9 @@ module MixinBot
         product = Sodium.ed25519_point_mult(public_key, scalar)
         return product if product
 
-        # Not a point libsodium multiplies: JOSE raises for an invalid one and
-        # multiplies a low-order point itself.
-        (JOSE::JWA::Edwards25519Point.stdbase.decode(public_key) * scalar).encode
+        # Not a point libsodium multiplies: fallback raises for an invalid one
+        # and multiplies a low-order point itself.
+        Ed25519Fallback.point_mult(public_key, scalar)
       end
 
       def derive_ghost_public_key(private_key, view_key, spend_key, index)
@@ -554,12 +561,8 @@ module MixinBot
         p2 = ed25519_base_mult scalar_from_bytes(x).x.to_i
 
         # +p2+ is a point this gem produced, so only +spend_key+ is checked.
-        # Not a point libsodium adds to: JOSE decodes and adds it as before.
-        Sodium.ed25519_add(spend_key, p2, other_is_valid: true) || begin
-          base = JOSE::JWA::Edwards25519Point.stdbase
-          point = base.decode(spend_key) + (base * scalar_from_bytes(x).x.to_i)
-          point.encode
-        end
+        # Not a point libsodium adds to: fallback decodes and adds it as before.
+        Sodium.ed25519_add(spend_key, p2, other_is_valid: true) || Ed25519Fallback.add_points(spend_key, p2)
       end
 
       def derive_ghost_private_key(public_key, view_key, spend_key, index)
@@ -594,17 +597,25 @@ module MixinBot
         if Support.blank?(private_key)
           raise ConfigurationNotValidError, 'private_key is required'
         elsif private_key.size == 64
-          ed25519_jwt(payload, private_key) || begin
-            jwk = JOSE::JWK.from_okp [:Ed25519, private_key]
-            jws = JOSE::JWS.from({ 'alg' => 'EdDSA' })
-            JOSE::JWT.sign(jwk, jws, JOSE::JWT.from(payload)).compact
-          end
+          ed25519_jwt(payload, private_key) || sign_ed25519_jwt_fallback(payload, private_key)
         else
-          jwk = JOSE::JWK.from_pem private_key
-          jws = JOSE::JWS.from({ 'alg' => 'RS512' })
-          jwt = JOSE::JWT.from payload
-          JOSE::JWT.sign(jwk, jws, jwt).compact
+          sign_rs512_jwt(payload, private_key)
         end
+      end
+
+      def sign_ed25519_jwt_fallback(payload, private_key)
+        claims = Support::Base64.urlsafe_encode64(JSON.generate(payload.sort.to_h), padding: false)
+        signing_input = "#{ED25519_JWT_HEADER}.#{claims}"
+        signature = Ed25519Fallback.ed25519_sign(signing_input, private_key)
+        "#{signing_input}.#{Support::Base64.urlsafe_encode64(signature, padding: false)}"
+      end
+
+      def sign_rs512_jwt(payload, private_key)
+        rsa_key = OpenSSL::PKey.read(private_key)
+        claims = Support::Base64.urlsafe_encode64(JSON.generate(payload.sort.to_h), padding: false)
+        signing_input = "#{RS512_JWT_HEADER}.#{claims}"
+        signature = rsa_key.sign(OpenSSL::Digest.new('SHA512'), signing_input)
+        "#{signing_input}.#{Support::Base64.urlsafe_encode64(signature, padding: false)}"
       end
 
       def pin_bytes(pin)
@@ -624,7 +635,7 @@ module MixinBot
 
       # scalar * B as a compressed point
       def ed25519_base_mult(scalar)
-        Sodium.ed25519_base_mult(scalar) || (JOSE::JWA::Edwards25519Point.stdbase * scalar).encode
+        Sodium.ed25519_base_mult(scalar) || Ed25519Fallback.base_mult(scalar)
       end
     end
   end

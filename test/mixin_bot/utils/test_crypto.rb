@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require 'jose'
 
 module MixinBot::Utils
   class TestCrypto < Minitest::Test
@@ -217,6 +218,19 @@ module MixinBot::Utils
       assert_equal 'app', JSON.parse(claims)['uid']
       assert_equal Digest::SHA256.hexdigest('GET/me'), JSON.parse(claims)['sig']
       assert RbNaCl::Signatures::Ed25519::VerifyKey.new(public_key).verify(signature, "#{token.split('.')[0]}.#{token.split('.')[1]}")
+    end
+
+    def test_rs512_jwt_matches_jose_output
+      rsa = OpenSSL::PKey::RSA.generate(2048)
+      pem = rsa.to_pem
+      payload = { uid: 'u-1', sid: 's-1', iat: 1_700_000_000, exp: 1_700_000_300, jti: 'jti-1', sig: 'ab' * 32, scp: 'FULL' }
+
+      jwk = JOSE::JWK.from_pem(pem)
+      jws = JOSE::JWS.from({ 'alg' => 'RS512' })
+      expected = JOSE::JWT.sign(jwk, jws, JOSE::JWT.from(payload)).compact
+
+      actual = MixinBot.utils.send(:sign_jwt_payload, payload, pem)
+      assert_equal expected, actual
     end
   end
 end

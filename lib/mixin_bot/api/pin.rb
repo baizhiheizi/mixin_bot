@@ -86,11 +86,12 @@ module MixinBot
             config.server_public_key_curve25519
           )
         else
-          JOSE::JWA::PKCS1.rsaes_oaep_decrypt(
-            'SHA256',
+          OpenSSL::PKey::RSA.new(config.session_private_key).decrypt(
             config.server_public_key,
-            OpenSSL::PKey::RSA.new(config.session_private_key),
-            config.session_id
+            'rsa_padding_mode' => 'oaep',
+            'rsa_oaep_md' => 'sha256',
+            'rsa_mgf1_md' => 'sha256',
+            'oaep-label' => config.session_id.to_s
           )
         end
       end

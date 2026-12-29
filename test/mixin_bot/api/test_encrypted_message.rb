@@ -13,11 +13,11 @@ module MixinBot
     end
 
     def test_encrypt_and_decrypt_message
-      recipient_key = JOSE::JWA::Ed25519.keypair
+      recipient_key = MixinBot.utils.ed25519_keypair
       recipient_session_id = SecureRandom.uuid
       recipient_user_id = SecureRandom.uuid
 
-      sender_key = JOSE::JWA::Ed25519.keypair
+      sender_key = MixinBot.utils.ed25519_keypair
       sender_session_id = SecureRandom.uuid
       sender_user_id = SecureRandom.uuid
 
@@ -25,12 +25,12 @@ module MixinBot
         {
           'user_id' => recipient_user_id,
           'session_id' => recipient_session_id,
-          'public_key' => Base64.urlsafe_encode64(JOSE::JWA::Ed25519.pk_to_curve25519(recipient_key[0]))
+          'public_key' => MixinBot::Support::Base64.urlsafe_encode64(MixinBot.utils.ed25519_pk_to_curve25519(recipient_key[0]))
         },
         {
           'user_id' => sender_user_id,
           'session_id' => sender_session_id,
-          'public_key' => Base64.urlsafe_encode64(JOSE::JWA::Ed25519.pk_to_curve25519(sender_key[0]))
+          'public_key' => MixinBot::Support::Base64.urlsafe_encode64(MixinBot.utils.ed25519_pk_to_curve25519(sender_key[0]))
         }
       ]
 

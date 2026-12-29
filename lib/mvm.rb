@@ -1,6 +1,11 @@
 # frozen_string_literal: true
 
-require 'eth'
+begin
+  require 'eth'
+rescue LoadError => e
+  raise LoadError,
+        "MVM requires the eth gem (add `gem 'eth', '>= 0.5.17', '< 0.6'` to your Gemfile). (#{e.message})"
+end
 
 require_relative 'mvm/bridge'
 require_relative 'mvm/client'

@@ -12,6 +12,12 @@ module MixinBot
         $ mixinbot schema -o json | jq '.commands[].name'
         $ mixinbot schema -o yaml
     LONGDESC
+    command_meta output_fields: [
+      { 'name' => 'name', 'type' => 'string' },
+      { 'name' => 'version', 'type' => 'string' },
+      { 'name' => 'commands', 'type' => 'array' },
+      { 'name' => 'errors', 'type' => 'array' }
+    ]
     def schema
       with_command_name('schema') do
         emit_success(CLISchema.build, command: 'schema')
