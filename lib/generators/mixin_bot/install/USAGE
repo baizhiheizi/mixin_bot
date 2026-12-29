@@ -20,5 +20,7 @@ Example:
         rails generate mixin_bot:transfers
         rails generate mixin_bot:notifications
 
-    Afterwards: set your bot credentials, run `rails db:migrate`, and start
-    the poller (`rails mixin_bot:poller`) and your job backend.
+    Afterwards: add `gem 'async-websocket', '~> 0.30'` to your Gemfile if you
+    did not pass `--skip-blaze`, set your bot credentials, run
+    `rails db:migrate`, and start the poller (`rails mixin_bot:poller`) and
+    your job backend.

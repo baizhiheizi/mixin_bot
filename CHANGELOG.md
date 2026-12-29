@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Safe multisig transfer pipeline (#300).** `API#create_safe_multisig_transfer` builds, verifies, signs, and submits Safe multisig transfers, and `API#create_safe_transfer` auto-routes multi-member UTXOs to it. `Models::SafeMultisigRequest` gains `#signed?`, `#revoked?`, and `#assert_signed!`, plus typed multisig verification errors.
+- **Zero-dependency core primitives and services (#313, #314, #315).** Added `MixinBot::HTTP::Transport` and `Response` (stdlib `Net::HTTP` with proxy, timeout, retries on idempotent methods, raw IO stream upload retries, and redacted header logging), `MixinBot::NetworkError` / `TimeoutError` / `ConnectionError`, `MixinBot::Support` (including `Support::Base64` and `Support::IndifferentHash`), `MixinBot::Deprecator`, `MixinBot::CLIRunner` (stdlib `OptionParser`), `MixinBot::Utils::Ed25519Fallback`, and `MixinBot::Utils::Scalar`. Extracted `MixinBot::Safe::*`, `MixinBot::Pin::Cipher`, `MixinBot::EncryptedMessage::Cipher`, and `lib/mixin_bot/crypto/*` services.
+- **Experimental Ruby 4.1 CI job (#312).** Added an experimental Ruby 4.1 matrix entry in `.github/workflows/ci.yml`.
 
 ### Changed
 
@@ -17,18 +19,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Safe multisig reconciliation resilience.** A revoked multisig request marks the tracked transfer `failed`; retryable API failures and UTXO-drift payload mismatches during reconciliation keep a live request in `reconciling`; and `reconcile_pending!` isolates per-transfer failures so one record cannot abort the batch.
 
-- **BREAKING: Blaze now uses `async-websocket` exclusively.** `API#blaze` now connects through `Async::WebSocket::Client` (forcing HTTP/1 ALPN and supporting `handler:`, `endpoint_options:`, `proxy_ssl_context:`, an optional block, and HTTP/HTTPS proxy tunneling via `MixinBot::API::Blaze::HttpConnectEndpoint`), with `API#blaze_async` kept as an alias. The `API#blaze_send_*` helpers wrap `write_ws_message` payloads in `Protocol::WebSocket::BinaryMessage`, call `#write`, and call `#flush` when supported instead of Faye's `#send`. `API#authorization_data` runs inside `Sync` with `blaze` instead of `EM.run` and no longer stores state on instance variables. `MixinBot::Blaze::Reactor` defaults to `api.blaze` and flushes after outbound frames and keepalive pings.
+- **BREAKING: Blaze now uses `async-websocket` exclusively (#311).** `API#blaze` now connects through `Async::WebSocket::Client` (forcing HTTP/1 ALPN and supporting `handler:`, `endpoint_options:`, `proxy_ssl_context:`, an optional block, and HTTP/HTTPS proxy tunneling via `MixinBot::API::Blaze::HttpConnectEndpoint`), with `API#blaze_async` kept as an alias. The `API#blaze_send_*` helpers wrap `write_ws_message` payloads in `Protocol::WebSocket::BinaryMessage`, call `#write`, and call `#flush` when supported instead of Faye's `#send`. `API#authorization_data` runs inside `Sync` with `blaze` instead of `EM.run` and no longer stores state on instance variables. `MixinBot::Blaze::Reactor` defaults to `api.blaze` and flushes after outbound frames and keepalive pings.
 
   Migration: replace `EM.run` / `start_blaze_connect` loops with `MixinBot::Blaze::Reactor` or `api.blaze` inside an `Async` block (see `examples/blaze.rb`), and pass an `Async::WebSocket::Connection` (implementing `#write` / `#flush`) to `blaze_send_*`.
 
+- **BREAKING: Minimal core runtime dependencies and opt-in integrations (#313, #314).** Reduced `mixin_bot.gemspec` runtime dependencies from 15 direct / 70 transitive gems to 3 direct gems (`bigdecimal`, `blake3-rb`, `rbnacl` plus transitive `ffi`). `require 'mixin_bot'` no longer loads `activesupport`, `faraday`, `jose`, `thor`, `sha3`, `awesome_print`, `cli-ui`, `eth`, `async`, `base64`, or `logger`. CLI is decoupled at `require 'mixin_bot/cli'`, and Blaze (`require 'mixin_bot/blaze'`) and MVM (`require 'mixin_bot/mvm'`) are opt-in with actionable `LoadError` messages. `MixinBot.retryable?` now checks `MixinBot::NetworkError` subclasses instead of `Faraday::*`.
+
+  Migration: add `gem 'async-websocket', '~> 0.30'` if using Blaze or `authorize_code`, and `gem 'eth', '>= 0.5.17', '< 0.6'` with `require 'mixin_bot/mvm'` if using MVM. Require `mixin_bot/cli` explicitly if embedding the CLI in Ruby.
+
+- **Architecture, JWT/crypto, and CLI cleanup (#314, #315).** Replaced `jose` runtime usage with native OpenSSL `RS512`/`OAEP-SHA256`, libsodium `sk_to_curve25519`, `Utils::Scalar`, and `Utils::Ed25519Fallback` (enforcing `OpenSSL::PKey::RSA` in `sign_rs512_jwt`). Eliminated all cross-module SCC cycles across `MixinBot::API`, added a `pack('Q<4')` fast path in `Scalar#to_bytes(256)`, and auto-generated `CLISchema` directly from `CLIRunner` declarations.
+
 ### Fixed
 
-- **Shell-free native `mixin` CLI invocation in `MixinBot::API`.** `encode_raw_transaction_native`, `decode_raw_transaction_native`, and `command?` now pass argv elements to `Open3.capture3` instead of interpolating into a shell string, validate JSON/hex inputs (raising `MixinBot::ArgumentError`), and check command exit status.
+- **Shell-free native `mixin` CLI invocation in `MixinBot::API` and `NodeCLI` (#311, #312).** `encode_raw_transaction_native`, `decode_raw_transaction_native`, `command?`, and `NodeCLI` now pass argv elements to `Open3.capture3` instead of interpolating into a shell string, validate JSON/hex inputs (raising `MixinBot::ArgumentError`), and check command exit status. Removed `NodeCLI` `eval()` and load-time `StdoutRouter.enable`, and added `--node` / `MIXIN_NODE_RPC`.
+- **Multi-bot isolation and Phase 0 bug fixes (#312).** Removed the `send_raw_transaction` alias that shadowed `API::Rpc#send_raw_transaction`; fixed global-state leaks in `create_collectible_transfer` (now forwarding `spend_key` and verifying Safe transaction requests), `build_inscribe_transaction`, and `verify_pin`; fixed `MixAddress#to_safe_recipient(amount: nil)` `NameError`; stopped mutating caller hashes in `API::EncryptedMessage`; fixed `MVM.nft`/`registry` memoization with params, `MVM::Client` cache key/logger/decoder/timeout, and zero-padded `collection.to_s(16)` in `MVM::Nft#collection_from_contract`; made `Computer` initialize its connection mutex eagerly; and pointed `release.yml` at `pkg/mixin_bot-*.gem`.
+- **Safe signer and helper keyword compatibility (#315).** Guarded `spend_key` presence and length in `Safe::TransactionSigner.sign_real` (raising `MixinBot::ArgumentError`), simplified `estimate_storage_cost`, and accepted `asset_id:` and `references:` keywords alongside legacy `_asset_id:` / `_references:` in multisig and storage helpers.
 
 ### Removed
 
 - **`faye-websocket` runtime dependency** (along with its transitive `eventmachine`, `websocket-driver`, and `websocket-extensions` gems) and `require 'faye/websocket'` from `lib/mixin_bot.rb`.
+- **Dropped core runtime dependencies (#313, #314):** `activesupport`, `faraday`, `faraday-retry`, `faraday-multipart`, `jose`, `thor`, `sha3`, `awesome_print`, `cli-ui`, and `benchmark` (moved `async`, `async-websocket`, `eth`, `jose`, and `benchmark` to development/optional dependencies; removed runtime `base64` and `logger` requires).
 - **`API#start_blaze_connect`**, **`MixinBot::API::BlazeAsync`** (consolidated into `MixinBot::API::Blaze`), **`MixinBot::Proxy#faye_options`**, and **`examples/blaze_async.rb`** (`examples/blaze.rb` is now the `async-websocket` example).
+- **Dead code (#312, #315).** Removed `CLI#invoke_utils`, 6 unused model subclasses, unused MVM error classes, orphaned `outputs/cursor_model.rb`, unused `CLISchema::MUTATING_COMMANDS`, and duplicate `Rakefile` gem tasks.
 
 ## [4.0.0] - 2026-12-15
 

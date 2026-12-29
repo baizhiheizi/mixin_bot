@@ -1,21 +1,21 @@
 # MixinBot
 
-> Ruby 4.0+ SDK and `mixinbot` CLI for Mixin Network: REST calls, Safe UTXO transfers, Blaze messaging, and optional Rails integrations.
+> Ruby 4.0+ SDK and `mixinbot` CLI for Mixin Network: REST calls, Safe UTXO transfers (single-sig and multisig), HTTP and encrypted messaging, Mixin Computer helpers, and opt-in Blaze WebSocket, Rails, and MVM integrations.
 
 ## Use the SDK
 
-- [README](README.md): install, configure credentials, read API responses.
-- [SDK cookbook](docs/agent/cookbook.md): inspect outputs, build a payment link, send a Safe transfer, exchange OAuth codes, handle API errors.
-- [CLI guide](docs/agent/cli.md): discover methods, pass credentials, parse structured output and error kinds.
-- [Messaging and Blaze](docs/agent/messaging.md): send HTTP messages, send encrypted messages, receive Blaze events with the reactor, router, Puma plugin or a manual loop.
-- [Rails integration](docs/agent/rails.md): generators, Mixin login, output polling, the transfer ledger, notifications, multiple bots.
-- [API coverage](API_COVERAGE.md): Ruby equivalents of Go and Node SDK features, with HTTP paths.
+- [README](README.md): install, optional integrations, configure credentials, send a first transfer or message, handle responses and errors.
+- [SDK cookbook](docs/agent/cookbook.md): inspect outputs, build payment links, send Safe/multisig transfers, use OAuth/TIP/Safe registration, handle errors, configure multiple bots and optional integrations.
+- [CLI guide](docs/agent/cli.md): discover commands via `schema`/`list`, global options, keystores, structured JSON output, and error kinds.
+- [Messaging and Blaze](docs/agent/messaging.md): send HTTP or encrypted messages, decrypt payloads, and receive Blaze events with the reactor, router, Puma plugin, or a manual loop.
+- [Rails integration](docs/agent/rails.md): step-by-step setup, generators, Mixin login, output polling, the transfer ledger, Noticed notifications, and multiple bots.
+- [API coverage](API_COVERAGE.md): Ruby equivalents of Go and Node SDK features, grouped by domain with HTTP paths.
 - [Ruby API reference](https://www.rubydoc.info/gems/mixin_bot): generated reference for the published gem.
 
 ## Work on this repository
 
-- [AGENTS.md](AGENTS.md): commands, code map, compatibility rules, docs and releases.
-- [Changelog](CHANGELOG.md): versioned changes and deprecations.
+- [AGENTS.md](AGENTS.md): commands, code map, compatibility rules, docs, and releases.
+- [Changelog](CHANGELOG.md): versioned changes, breaking changes, and deprecations.
 
 ## Optional
 
