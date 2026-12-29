@@ -42,9 +42,7 @@ module MixinBot
       end
 
       def estimate_storage_cost(extra)
-        step = BigDecimal(EXTRA_STORAGE_PRICE_STEP)
-        steps = (extra.to_s.bytesize / 1024) + 1
-        step * steps
+        EXTRA_STORAGE_PRICE_STEP * ((extra.to_s.bytesize / 1024) + 1)
       end
 
       def storage_recipient
