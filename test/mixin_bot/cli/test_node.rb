@@ -76,19 +76,19 @@ module MixinBot
       end
     end
 
-    def test_requiring_cli_does_not_load_cli_ui_or_awesome_print
+    def test_requiring_cli_does_not_load_cli_ui_awesome_print_or_thor
       stdout, stderr, status = Open3.capture3(
         RbConfig.ruby,
         '-Ilib',
         '-e',
         <<~RUBY
           require 'mixin_bot/cli'
-          print [defined?(CLI::UI), defined?(AwesomePrint)].map(&:to_s).join(',')
+          print [defined?(CLI::UI), defined?(AwesomePrint), defined?(Thor)].map(&:to_s).join(',')
         RUBY
       )
 
       assert status.success?, "subprocess failed: #{stderr}"
-      assert_equal ',', stdout
+      assert_equal ',,', stdout
     end
 
     def test_dead_invoke_utils_removed_from_cli

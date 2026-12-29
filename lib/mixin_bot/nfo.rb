@@ -92,7 +92,7 @@ module MixinBot
 
       @raw = bytes
       @hex = raw.unpack1('H*')
-      @memo = Base64.urlsafe_encode64 raw, padding: false
+      @memo = Support::Base64.urlsafe_encode64 raw, padding: false
 
       self
     end
@@ -112,7 +112,7 @@ module MixinBot
     def decode
       @raw =
         if Support.present?(memo)
-          Base64.urlsafe_decode64 memo
+          Support::Base64.urlsafe_decode64 memo
         elsif Support.present?(hex)
           [hex].pack('H*')
         else
@@ -120,7 +120,7 @@ module MixinBot
         end
 
       @hex = raw.unpack1('H*') if Support.blank?(hex)
-      @memo = Base64.urlsafe_encode64 raw, padding: false if Support.blank?(memo)
+      @memo = Support::Base64.urlsafe_encode64 raw, padding: false if Support.blank?(memo)
 
       decode_bytes
       self

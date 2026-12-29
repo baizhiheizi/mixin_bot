@@ -93,4 +93,4 @@ Errors that the CLI handles exit with status 1 and write JSON to **stderr**, in 
 
 `kind` is one of `invalid_args`, `auth`, `not_found`, `rate_limit`, `api_error`, `unsupported`, `conflict`, `billing`, `internal`. API errors also carry `code` and `request_id`, and rate limits add `"throttle": true`.
 
-Check the exit status before parsing. Thor usage errors and unhandled exceptions (including connection failures) print plain Ruby or Thor text instead, and progress or deprecation notices share stderr with the error JSON. On `rate_limit`, pause every caller; on a failed write, reconcile by trace id before retrying.
+Check the exit status before parsing. Option-parsing errors and unhandled exceptions (including connection failures) print plain text to stderr instead, and progress or deprecation notices share stderr with the error JSON. On `rate_limit`, pause every caller; on a failed write, reconcile by trace id before retrying.

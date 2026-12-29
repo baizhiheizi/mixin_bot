@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative '../mixin_bot/http/transport'
 require_relative '../mixin_bot/json_decoder'
 require_relative '../mixin_bot/proxy'
 
@@ -58,10 +59,10 @@ module MVM
     end
 
     ##
-    # Returns the Faraday connection, rebuilding it when effective proxy, debug,
+    # Returns the HTTP transport, rebuilding it when effective proxy, debug,
     # or timeout config changes.
     #
-    # @return [Faraday::Connection]
+    # @return [MixinBot::HTTP::Transport]
     #
     def conn
       key = connection_key
@@ -84,8 +85,8 @@ module MVM
     # @example
     #   response = client.get('/info')
     #
-    def get(path, **)
-      conn.get(path, **).body
+    def get(path, **query)
+      conn.get(path, query: query.empty? ? nil : query).body
     end
 
     ##
@@ -98,8 +99,8 @@ module MVM
     # @example
     #   response = client.post('/users', public_key: '0x...')
     #
-    def post(path, **)
-      conn.post(path, **).body
+    def post(path, **body)
+      conn.post(path, body.empty? ? nil : body).body
     end
 
     private
@@ -114,17 +115,15 @@ module MVM
 
     def rebuild_connection!(key = connection_key)
       proxy_config, debug, timeout = key
-      conn_opts = { url: "#{SERVER_SCHEME}://#{host}" }
-      conn_opts[:proxy] = proxy_config.faraday_options if proxy_config
 
-      @conn = Faraday.new(**conn_opts) do |f|
-        f.request :json
-        f.request :retry
-        f.options.timeout = timeout if timeout
-        f.response :raise_error
-        f.response :logger if debug
-        f.response :json, parser_options: { decoder: [MixinBot::JSONDecoder, :parse] }
-      end
+      @conn = MixinBot::HTTP::Transport.new(
+        url: "#{SERVER_SCHEME}://#{host}",
+        proxy: proxy_config,
+        timeout:,
+        debug:,
+        raise_error: true,
+        json_decoder: MixinBot::JSONDecoder.method(:parse)
+      )
       @conn_key = key
     end
   end

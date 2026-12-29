@@ -6,8 +6,6 @@ module MixinBot
   class TestRpc < Minitest::Test
     include WebMock::API
 
-    def setup; end
-
     def test_get_transaction
       hash = '25bea01c02af130579e44cd878ce0dcfe82d8acb42d5dbaaf96b08735d5f6626'
       res = MixinBot.api.get_transaction hash

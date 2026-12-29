@@ -211,6 +211,16 @@ module MixinBot
       MixinBot.config.proxy = previous_proxy
     end
 
+    def test_unknown_subcommand_and_invalid_subcommand_option_exit_nonzero
+      _out, err, status = capture_cli_exit(%w[utils bogus])
+      assert_equal 1, status
+      assert_match(/unknown command 'bogus'/, err)
+
+      _out, err, status = capture_cli_exit(%w[utils list --bogus])
+      assert_equal 1, status
+      assert_match(/invalid option: --bogus/, err)
+    end
+
     private
 
     def keystore_inline_json

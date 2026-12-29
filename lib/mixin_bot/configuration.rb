@@ -90,7 +90,7 @@ module MixinBot
     # @option kwargs [String] :api_host ('api.mixin.one') the API host
     # @option kwargs [String] :blaze_host ('blaze.mixin.one') the Blaze WebSocket host
     # @option kwargs [String, URI, Hash, MixinBot::Proxy, nil] :proxy HTTP/HTTPS proxy URL or options hash
-    # @option kwargs [Numeric] :http_timeout (nil) request timeout in seconds; nil keeps Faraday's default
+    # @option kwargs [Numeric] :http_timeout (nil) request timeout in seconds; nil keeps Net::HTTP's default
     # @option kwargs [Boolean] :debug (false) enable debug logging
     #
     # @example
@@ -162,7 +162,7 @@ module MixinBot
           _private_key
         end
 
-      @session_private_key_curve25519 = JOSE::JWA::Ed25519.sk_to_curve25519(@session_private_key) if @session_private_key.size == 64
+      @session_private_key_curve25519 = MixinBot.utils.ed25519_sk_to_curve25519(@session_private_key) if @session_private_key.size == 64
     end
 
     ##

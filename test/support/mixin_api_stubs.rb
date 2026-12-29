@@ -71,8 +71,8 @@ module MixinApiStubs
       end
 
     stub_seed = Digest::SHA256.digest('mixin_bot:stub:sessions')[0, 32]
-    stub_kp = JOSE::JWA::Ed25519.keypair(stub_seed)
-    stub_pk = Base64.urlsafe_encode64(JOSE::JWA::Ed25519.pk_to_curve25519(stub_kp[0]), padding: false)
+    stub_kp = MixinBot.utils.ed25519_keypair(stub_seed)
+    stub_pk = MixinBot::Support::Base64.urlsafe_encode64(MixinBot.utils.ed25519_pk_to_curve25519(stub_kp[0]), padding: false)
 
     if method == :get && path == '/me'
       return { 'data' => { 'user_id' => MixinBot.config.app_id, 'full_name' => 'Offline Bot', 'identity_number' => '0' },

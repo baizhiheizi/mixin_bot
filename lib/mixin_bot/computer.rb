@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
-require 'faraday'
-
-require_relative 'json_decoder'
+require_relative 'http/transport'
 require_relative 'proxy'
 
 module MixinBot
@@ -25,15 +23,7 @@ module MixinBot
         @connection_mutex.synchronize do
           return @connection if @connection && @connection_key == key
 
-          conn_opts = { url: BASE_URI }
-          conn_opts[:proxy] = proxy_config.faraday_options if proxy_config
-
-          @connection = Faraday.new(**conn_opts) do |f|
-            f.request :json
-            f.options.timeout = timeout if timeout
-            f.response :json, parser_options: { decoder: [MixinBot::JSONDecoder, :parse] }
-            f.adapter Faraday.default_adapter
-          end
+          @connection = MixinBot::HTTP::Transport.new(url: BASE_URI, proxy: proxy_config, timeout:)
           @connection_key = key
           @connection
         end
@@ -133,11 +123,11 @@ module MixinBot
 
       def encode_mtg_extra(app_id, extra)
         data = MixinBot::UUID.new(hex: app_id).packed + extra.to_s
-        Base64.urlsafe_encode64(data, padding: false)
+        MixinBot::Support::Base64.urlsafe_encode64(data, padding: false)
       end
 
       def decode_computer_extra_base64(extra)
-        data = Base64.urlsafe_decode64(extra)
+        data = MixinBot::Support::Base64.urlsafe_decode64(extra)
         return ['', nil] if data.length < 16
 
         app_id = MixinBot::UUID.new(raw: data[0, 16]).unpacked

@@ -37,6 +37,25 @@ module MixinBot
   class HttpError < Error; end
 
   ##
+  # Base class for transient transport-level failures (timeouts, sockets, TLS).
+  #
+  class NetworkError < HttpError
+    def retryable?
+      true
+    end
+  end
+
+  ##
+  # Raised when an HTTP request times out connecting, reading, or writing.
+  #
+  class TimeoutError < NetworkError; end
+
+  ##
+  # Raised when a network connection fails or resets before a response arrives.
+  #
+  class ConnectionError < NetworkError; end
+
+  ##
   # Raised when a request to Mixin API fails.
   #
   class RequestError < Error; end
@@ -334,7 +353,6 @@ module MixinBot
     # Canonical retry decision for API and network failures.
     #
     def retryable?(error)
-      return true if error.is_a?(Faraday::TimeoutError) || error.is_a?(Faraday::ConnectionFailed)
       return error.retryable? if error.respond_to?(:retryable?)
 
       false

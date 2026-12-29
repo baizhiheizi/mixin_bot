@@ -1,20 +1,25 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require 'mvm'
 
 module MixinBot
   class TestClient < Minitest::Test
     def test_default_configuration_applies_no_http_timeout
       client = Client.new(Configuration.new)
 
-      assert_nil client.conn.options.timeout
+      assert_nil client.conn.timeout
     end
 
-    def test_configured_http_timeout_reaches_the_faraday_connection
+    def test_configured_http_timeout_reaches_the_transport
       config = Configuration.new(http_timeout: 5)
       client = Client.new(config)
 
-      assert_equal 5, client.conn.options.timeout
+      assert_equal 5, client.conn.timeout
+      http = client.conn.build_http
+      assert_equal 5, http.open_timeout
+      assert_equal 5, http.read_timeout
+      assert_equal 5, http.write_timeout
     end
 
     def test_http_timeout_must_be_a_positive_number
@@ -29,7 +34,7 @@ module MixinBot
 
       client = Client.new(nil)
 
-      assert_equal 7, client.conn.options.timeout
+      assert_equal 7, client.conn.timeout
     ensure
       MixinBot.config.http_timeout = previous
     end
@@ -42,7 +47,7 @@ module MixinBot
       end
     end
 
-    def test_configured_proxy_reaches_faraday_and_net_http
+    def test_configured_proxy_reaches_transport_and_net_http
       config = Configuration.new(proxy: 'https://alice:s3cr3t@127.0.0.1:7890')
       client = Client.new(config)
 
@@ -51,11 +56,7 @@ module MixinBot
       assert_equal 'alice', client.conn.proxy.user
       assert_equal 's3cr3t', client.conn.proxy.password
 
-      env = client.conn.build_request(:get) do |req|
-        req.options.proxy = client.conn.proxy_for_request('/me')
-        req.url('/me')
-      end.to_env(client.conn)
-      http = Faraday::Adapter::NetHttp.new.net_http_connection(env)
+      http = client.conn.build_http(URI('https://api.mixin.one/me'))
 
       assert_equal '127.0.0.1', http.proxy_address
       assert_equal 7890, http.proxy_port
@@ -113,6 +114,53 @@ module MixinBot
       end
     ensure
       MixinBot.config.proxy = previous
+    end
+
+    def test_transport_redacts_auth_headers_in_debug_logs
+      lines = []
+      transport = HTTP::Transport.new(url: 'https://api.mixin.one', debug: true, logger: ->(msg) { lines << msg })
+      WebMock.stub_request(:get, 'https://api.mixin.one/me').to_return(status: 200, body: '{}', headers: { 'Content-Type' => 'application/json' })
+
+      transport.get('/me', headers: { 'Authorization' => 'Bearer secret-token', 'Proxy-Authorization' => 'Basic abc123' })
+
+      joined = lines.join("\n")
+      refute_includes joined, 'secret-token'
+      refute_includes joined, 'abc123'
+      assert_includes joined, 'authorization: [REDACTED]'
+      assert_includes joined, 'proxy-authorization: [REDACTED]'
+    end
+
+    def test_transport_does_not_retry_post_by_default_but_allows_opt_in
+      attempts = 0
+      WebMock.stub_request(:post, 'https://api.mixin.one/items').to_return do
+        attempts += 1
+        raise Errno::ECONNRESET, 'connection reset'
+      end
+
+      transport = HTTP::Transport.new(url: 'https://api.mixin.one', retry_options: { interval: 0, randomness: 0 })
+      assert_raises(MixinBot::ConnectionError) { transport.post('/items', { ok: true }) }
+      assert_equal 1, attempts
+
+      attempts = 0
+      opt_in = HTTP::Transport.new(url: 'https://api.mixin.one', retry_options: { max: 1, interval: 0, randomness: 0, methods: %i[get post] })
+      assert_raises(MixinBot::ConnectionError) { opt_in.post('/items', { ok: true }) }
+      assert_equal 2, attempts
+    end
+
+    def test_transport_handles_non_seekable_stream_without_retrying
+      stream = Object.new
+      stream.define_singleton_method(:read) { |_len = nil| '' }
+      stream.define_singleton_method(:pos) { raise Errno::ESPIPE, 'Illegal seek' }
+
+      attempts = 0
+      WebMock.stub_request(:put, 'https://upload.example/item').to_return do
+        attempts += 1
+        raise Errno::ECONNRESET, 'reset'
+      end
+
+      transport = HTTP::Transport.new(url: 'https://upload.example', retry_options: { max: 2, interval: 0, randomness: 0 })
+      assert_raises(MixinBot::ConnectionError) { transport.put('/item', stream) }
+      assert_equal 1, attempts
     end
 
     private

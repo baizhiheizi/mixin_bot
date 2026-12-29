@@ -323,10 +323,7 @@ module MixinBot
 
         msg = transaction.safe_wire? ? [transaction.hash].pack('H*') : Digest::Blake3.digest([raw].pack('H*'))
 
-        y_scalar = JOSE::JWA::FieldElement.new(
-          JOSE::JWA::X25519.clamp_scalar(spend_key[...32]).x,
-          JOSE::JWA::Edwards25519Point::L
-        )
+        y_scalar = MixinBot::Utils::Scalar.clamp(spend_key[...32])
 
         transaction.signatures = []
         transaction.inputs.each_with_index do |input, index|
@@ -343,7 +340,7 @@ module MixinBot
           raise ArgumentError, 'invalid transaction view scalar' unless view == x_scalar.to_bytes(256)
 
           t_scalar = x_scalar + y_scalar
-          key = t_scalar.to_bytes(JOSE::JWA::Edwards25519Point::B)
+          key = t_scalar.to_bytes(256)
 
           pub = MixinBot.utils.shared_public_key key
           key_index = utxo['keys'].index pub.unpack1('H*')

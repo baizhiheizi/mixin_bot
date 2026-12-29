@@ -182,14 +182,14 @@ module MixinBot
     def test_network_timeout_marks_the_transfer_reconciling
       remove_request_stub(@submit_stub)
       @submit_stub = stub_request(:post, 'https://api.mixin.one/safe/transactions')
-                     .to_raise(Faraday::ConnectionFailed)
+                     .to_raise(MixinBot::ConnectionError.new('connection failed'))
 
       record = transfer
 
       record.perform!
 
       assert_equal 'reconciling', record.state
-      assert_match(/ConnectionFailed/, record.error)
+      assert_match(/ConnectionError/, record.error)
     end
 
     # ---- reconciliation ----

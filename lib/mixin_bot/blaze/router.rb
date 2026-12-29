@@ -116,7 +116,7 @@ module MixinBot
         def data
           return @data if defined?(@data)
 
-          decoded = Base64.decode64(params['data_base64'].to_s)
+          decoded = MixinBot::Support::Base64.decode64(params['data_base64'].to_s)
           @data = JSON_CATEGORIES.include?(category) ? parse_json(decoded) : decoded
         end
 

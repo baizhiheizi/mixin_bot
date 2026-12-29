@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require 'mixin_bot/blaze'
 require 'stringio'
 
 module MixinBot

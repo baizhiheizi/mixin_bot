@@ -55,7 +55,7 @@ module MixinBot
         MixinBot::MultisigRequestRevokedError,
         MixinBot::MultisigRequestMismatchError,
         MixinBot::MultisigSigningIncompleteError,
-        Faraday::Error,
+        MixinBot::NetworkError,
         SocketError,
         Errno::ETIMEDOUT,
         Timeout::Error

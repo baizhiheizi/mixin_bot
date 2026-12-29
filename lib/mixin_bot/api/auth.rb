@@ -89,6 +89,7 @@ module MixinBot
         code_params = oauth_code_params(app_id:, scope: Array(scope).join, code_verifier:)
         raw = nil
 
+        require_relative '../blaze'
         Sync do
           connection = blaze
           begin

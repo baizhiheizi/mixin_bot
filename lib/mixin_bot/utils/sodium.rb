@@ -39,14 +39,15 @@ module MixinBot
       BASE_POINT = ['5866666666666666666666666666666666666666666666666666666666666666'].pack('H*').freeze
       WORD_MASK = (1 << 64) - 1
       # the group order; a scalar that is a multiple of it multiplies to the identity
-      L = JOSE::JWA::Edwards25519Point::L
+      L = (1 << 252) + 27_742_317_777_372_353_535_851_937_790_883_648_493
       # the noclamp multiplications mask bit 255; the gem's scalars are below 2**253 anyway
       TWO_254 = 1 << 254
-      # the identity point (0, 1), as JOSE encodes a zero product
+      # the identity point (0, 1), as RFC 8032 encodes a zero product
       IDENTITY = ("\x01".b + ("\0".b * (POINT_BYTES - 1))).freeze
 
       sodium_function :scalarmult_curve25519, :crypto_scalarmult_curve25519, %i[pointer pointer pointer]
       sodium_function :pk_to_curve25519, :crypto_sign_ed25519_pk_to_curve25519, %i[pointer pointer]
+      sodium_function :sk_to_curve25519, :crypto_sign_ed25519_sk_to_curve25519, %i[pointer pointer]
       sodium_function :seed_keypair, :crypto_sign_ed25519_seed_keypair, %i[pointer pointer pointer]
       sodium_function :sign_detached, :crypto_sign_detached, %i[pointer pointer pointer ulong_long pointer]
 
@@ -87,6 +88,14 @@ module MixinBot
 
         curve_public_key = RbNaCl::Util.zeros(POINT_BYTES)
         pk_to_curve25519(curve_public_key, public_key) && curve_public_key
+      end
+
+      # Curve25519 private key for a 64-byte Ed25519 signing key. nil for any other size.
+      def ed25519_sk_to_curve25519(signing_key)
+        return unless signing_key.is_a?(String) && signing_key.bytesize == POINT_BYTES * 2
+
+        curve_secret_key = RbNaCl::Util.zeros(POINT_BYTES)
+        sk_to_curve25519(curve_secret_key, signing_key) && curve_secret_key
       end
 
       # X25519 shared secret for a 32-byte scalar and a canonical 32-byte u.

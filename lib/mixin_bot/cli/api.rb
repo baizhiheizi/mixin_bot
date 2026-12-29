@@ -24,6 +24,7 @@ module MixinBot
     option :data, type: :string, aliases: '-d', default: '{}', desc: 'HTTP POST JSON body (object or array)'
     option :accesstoken, type: :string, aliases: '-t', desc: 'Override JWT access token'
     option :data_only, type: :boolean, default: true, desc: 'Print only response data (default: true)'
+    command_meta mutating: 'conditional', mutating_note: 'Mutating when --method POST'
     def api(path)
       with_command_name('api') do
         setup_api_instance!
@@ -56,6 +57,7 @@ module MixinBot
     option :keystore, type: :string, aliases: '-k', required: true, desc: 'keystore or keystore.json file path'
     option :app_id, type: :string, required: true, aliases: '-c', desc: 'client_id of the app to authorize'
     option :scope, type: :array, default: ['PROFILE:READ'], aliases: '-s', desc: 'OAuth scopes'
+    command_meta mutating: true
     def authcode
       with_command_name('authcode') do
         setup_api_instance!
@@ -74,6 +76,7 @@ module MixinBot
 
     desc 'updatetip PIN', 'Update TIP PIN'
     option :keystore, type: :string, aliases: '-k', required: true, desc: 'keystore or keystore.json file path'
+    command_meta mutating: true
     def updatetip(pin)
       with_command_name('updatetip') do
         setup_api_instance!
@@ -118,6 +121,7 @@ module MixinBot
     option :spend_key, type: :string, required: false, desc: 'Spend private key (hex); defaults to keystore spend_key'
     option :keystore, type: :string, aliases: '-k', required: true, desc: 'keystore or keystore.json file path'
     option :dry_run, type: :boolean, default: false, desc: 'Validate and print transfer kwargs without submitting'
+    command_meta mutating: true
     def transfer(user_id)
       with_command_name('transfer') do
         setup_api_instance!
@@ -130,6 +134,7 @@ module MixinBot
     option :amount, type: :numeric, required: true, desc: 'Amount'
     option :memo, type: :string, required: false, desc: 'Memo'
     option :keystore, type: :string, aliases: '-k', required: true, desc: 'keystore or keystore.json file path'
+    command_meta mutating: true
     def legacy_transfer(user_id)
       with_command_name('legacy-transfer') do
         setup_api_instance!
@@ -158,6 +163,7 @@ module MixinBot
     option :spend_key, type: :string, required: false, desc: 'Spend private key (hex)'
     option :keystore, type: :string, aliases: '-k', required: true, desc: 'keystore or keystore.json file path'
     option :dry_run, type: :boolean, default: false, desc: 'Validate and print transfer kwargs without submitting'
+    command_meta mutating: true
     def safetransfer(user_id)
       warn_deprecated('safetransfer is deprecated; use `transfer` instead')
       transfer(user_id)
@@ -166,6 +172,7 @@ module MixinBot
     desc 'saferegister', 'Register on SAFE network'
     option :spend_key, type: :string, required: true, desc: 'Spend private key'
     option :keystore, type: :string, aliases: '-k', required: true, desc: 'keystore or keystore.json file path'
+    command_meta mutating: true
     def saferegister
       with_command_name('saferegister') do
         setup_api_instance!

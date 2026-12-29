@@ -25,7 +25,7 @@ module MixinBot
     class Performer
       # Indeterminate-outcome network errors: the submission may or may not
       # have landed, so the transfer goes to reconciling rather than failed.
-      NETWORK_ERRORS = [Faraday::Error, SocketError, Errno::ETIMEDOUT, Timeout::Error].freeze
+      NETWORK_ERRORS = [MixinBot::NetworkError, SocketError, Errno::ETIMEDOUT, Timeout::Error].freeze
 
       attr_reader :transfer, :api
 
@@ -68,7 +68,7 @@ module MixinBot
         else
           fail_transfer(e)
         end
-      rescue Faraday::Error, SocketError, Errno::ETIMEDOUT, Timeout::Error => e
+      rescue MixinBot::NetworkError, SocketError, Errno::ETIMEDOUT, Timeout::Error => e
         mark_reconciling(e)
       end
 

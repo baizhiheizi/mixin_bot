@@ -8,6 +8,8 @@ require_relative 'utils/cursor'
 require_relative 'utils/decoder'
 require_relative 'utils/encoder'
 require_relative 'utils/options'
+require_relative 'utils/scalar'
+require_relative 'utils/ed25519_fallback'
 require_relative 'utils/sodium'
 
 module MixinBot

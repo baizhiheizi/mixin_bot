@@ -49,9 +49,11 @@ Each decoded frame is a Hash with `action` (for example `"CREATE_MESSAGE"`) and 
 
 ### Managed loop: `MixinBot::Blaze::Reactor`
 
-The reactor connects, requests pending messages, and runs handlers one at a time on its own thread:
+Blaze is opt-in: add `gem 'async-websocket', '~> 0.30'` to your Gemfile and `require 'mixin_bot/blaze'` (also required automatically by `api.blaze` and the Puma plugin). The reactor connects, requests pending messages, and runs handlers one at a time on its own thread:
 
 ```ruby
+require 'mixin_bot/blaze'
+
 handler = ->(envelope) { puts envelope.dig('data', 'category') }
 
 reactor = MixinBot::Blaze::Reactor.new(handler:, ack_policy: :after_handler)

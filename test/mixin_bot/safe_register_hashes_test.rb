@@ -32,7 +32,7 @@ module MixinBot
 
     def test_fixture_public_key_matches_ed25519_keypair_from_seed
       seed = [@j['spend_key_seed_hex']].pack('H*')
-      kp = JOSE::JWA::Ed25519.keypair(seed[...32])
+      kp = MixinBot.utils.ed25519_keypair(seed[...32])
       assert_equal @j['expected_public_key_hex'], kp[0].unpack1('H*')
     end
   end

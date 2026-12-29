@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative 'support/base64'
+
 module MixinBot
   # Zero-monkey-patch helpers replacing ActiveSupport core extensions used
   # across MixinBot.
@@ -12,8 +14,8 @@ module MixinBot
         true
       when true
         false
-      when String
-        value.empty? || !/\S/.match?(value)
+      when String, Symbol
+        value.empty? || !/\S/.match?(value.to_s)
       when Array, Hash
         value.empty?
       else

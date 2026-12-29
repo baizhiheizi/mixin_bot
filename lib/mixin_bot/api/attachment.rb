@@ -24,23 +24,27 @@ module MixinBot
         url = attachment.delete('upload_url')
         conn = build_upload_connection(url)
 
-        conn.put(url) do |req|
-          req.headers = {
-            'x-amz-acl' => 'public-read',
-            'Content-Type' => 'application/octet-stream'
-          }
-          req.body = file
-
+        headers = {
+          'x-amz-acl' => 'public-read',
+          'Content-Type' => 'application/octet-stream'
+        }
+        length =
           if file.is_a?(String)
-            req.headers['Content-Length'] = file.bytesize.to_s
-          elsif file.respond_to?(:size)
-            req.headers['Content-Length'] = file.size.to_s
-          elsif file.respond_to?(:stat)
-            req.headers['Content-Length'] = file.stat.size.to_s
-          elsif file.respond_to?(:length)
-            req.headers['Content-Length'] = file.length.to_s
+            file.bytesize
+          else
+            total =
+              if file.respond_to?(:size)
+                file.size
+              elsif file.respond_to?(:stat)
+                file.stat.size
+              elsif file.respond_to?(:length)
+                file.length
+              end
+            total && file.respond_to?(:pos) ? [total - file.pos, 0].max : total
           end
-        end
+        headers['Content-Length'] = length.to_s if length
+
+        conn.put(url, file, headers:)
 
         attachment
       end
@@ -53,17 +57,14 @@ module MixinBot
       private
 
       def build_upload_connection(url)
-        conn_opts = { url: }
-        conn_opts[:proxy] = config.proxy_config.faraday_options if config.proxy_config
-
-        Faraday.new(**conn_opts) do |f|
-          f.adapter :net_http
-
-          f.request :retry
-          f.options.timeout = config.http_timeout if config.http_timeout
-          f.response :raise_error
-          f.response :logger if config.debug
-        end
+        HTTP::Transport.new(
+          url:,
+          proxy: config.proxy_config,
+          timeout: config.http_timeout,
+          debug: config.debug,
+          json_decoder: nil,
+          raise_error: true
+        )
       end
     end
   end

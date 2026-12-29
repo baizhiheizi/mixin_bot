@@ -3,9 +3,11 @@
 # bundle exec ruby benchmark/batches.rb [path/to/other/lib]
 # Real encryption and receipt bookkeeping, with the HTTP calls replaced locally.
 require 'bundler/setup'
+require 'base64'
 require 'benchmark'
 $LOAD_PATH.unshift File.expand_path(ARGV.fetch(0)) if ARGV[0]
 require 'mixin_bot'
+require 'mixin_bot/cli'
 require 'mixin_bot/blaze/router'
 require 'mixin_bot/outputs/memory_stores'
 require 'mixin_bot/outputs/poller'

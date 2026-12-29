@@ -56,7 +56,7 @@ module MixinBot
       #
       # @example
       #   api.update_me(full_name: 'My Awesome Bot')
-      #   api.update_me(avatar_base64: Base64.urlsafe_encode64(File.read('avatar.png'), padding: false))
+      #   api.update_me(avatar_base64: MixinBot::Support::Base64.urlsafe_encode64(File.read('avatar.png'), padding: false))
       #   api.update_me(biography: 'Hello Mixin')
       #
       def update_me(**kwargs)

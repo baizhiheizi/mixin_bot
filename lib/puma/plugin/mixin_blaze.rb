@@ -25,6 +25,7 @@
 # the handler.
 require 'English'
 require 'mixin_bot'
+require 'mixin_bot/blaze'
 require 'puma/plugin'
 
 module Puma

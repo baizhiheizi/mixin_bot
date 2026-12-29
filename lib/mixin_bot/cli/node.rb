@@ -6,7 +6,7 @@ require 'pp'
 require_relative 'base'
 
 module MixinBot
-  class NodeCLI < Thor
+  class NodeCLI < CLIRunner::Base
     DEFAULT_NODE_RPC = '35.188.235.212:8239'
 
     class StatusReporter

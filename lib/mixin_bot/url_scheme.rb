@@ -55,7 +55,7 @@ module MixinBot
 
     def scheme_send(category:, data: nil, conversation_id: nil)
       q = { category: category.to_s }
-      q[:data] = URI.encode_www_form_component(Base64.strict_encode64(data)) if Support.present?(data)
+      q[:data] = URI.encode_www_form_component(Support::Base64.strict_encode64(data)) if Support.present?(data)
       q[:conversation] = conversation_id if Support.present?(conversation_id)
       "#{SCHEME}://send?#{URI.encode_www_form(q)}"
     end
