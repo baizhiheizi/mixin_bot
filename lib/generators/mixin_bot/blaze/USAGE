@@ -4,9 +4,10 @@ Description:
     under app/mixin/handlers, and the `mixin_blaze` Puma plugin line in
     config/puma.rb so messages are received inside the web process tree.
 
-    Requires MixinBot bot credentials (app_id, session_id,
-    session_private_key, server_public_key) to be configured, e.g. from
-    environment variables.
+    Requires `gem 'async-websocket', '~> 0.30'` in your Gemfile (loaded by the
+    `mixin_blaze` Puma plugin) and MixinBot bot credentials (app_id,
+    session_id, session_private_key, server_public_key) to be configured, e.g.
+    from environment variables.
 
 Example:
     rails generate mixin_bot:blaze

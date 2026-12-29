@@ -15,7 +15,7 @@ bundle exec rake doc                           # YARD reference in doc/ (options
 
 - **One test:** `bundle exec ruby -Itest -Ilib test/mixin_bot/api/test_transfer.rb -n test_name`.
 - **Live network:** `bundle exec rake test_live` sets `LIVE=1` and reads `test/config.yml` (copy [the template](test/config.yml.example)). It sends real requests, including transfers. Offline is the default; never commit a real `config.yml` or keystore.
-- **Benchmarks:** `bundle exec ruby benchmark/binary_codec.rb [path/to/other/lib]` and `bundle exec ruby benchmark/curve_math.rb [path/to/other/lib]` report allocations and time per call, optionally against another checkout.
+- **Benchmarks:** `bundle exec ruby benchmark/binary_codec.rb [path/to/other/lib]`, `bundle exec ruby benchmark/curve_math.rb [path/to/other/lib]`, and `bundle exec ruby benchmark/batches.rb [path/to/other/lib]` report allocations and time per call, optionally against another checkout.
 
 Tests use Minitest with WebMock. `test/support/mixin_api_stubs.rb` dispatches every `api.mixin.one` request to domain modules under `test/support/stubs/`, so add a route there for a new endpoint. Offline mode installs a stub via `MixinBot::Safe::TransactionSigner.default_signer`; the real signer stays reachable as `SIGN_SAFE_TRANSACTION` (see `test/mixin_bot/golden_curve_math_test.rb`). `test/mvm/` is outside the default suite.
 
@@ -46,11 +46,11 @@ Tests use Minitest with WebMock. `test/support/mixin_api_stubs.rb` dispatches ev
 - **JWTs:** `MixinBot.utils.ed25519_jwt` writes the compact JWS for an Ed25519 key, and RSA (`RS512`) JWT signing uses native OpenSSL ([crypto/jwt.rb](lib/mixin_bot/crypto/jwt.rb)). Do not add `jose` back as a runtime dependency.
 - **Addresses:** `MIX` and `XIN` addresses use [`MixinBot::Utils::Base58`](lib/mixin_bot/utils/base58.rb) (bitcoin alphabet). Pass binary Strings; it raises `::ArgumentError` for anything else, which callers rely on.
 
-The golden fixtures in `test/fixtures/golden/` and `test/fixtures/transactions/` and `test/mixin_bot/official_core_parity_test.rb` pin wire formats and signatures against the official SDKs.
+The golden fixtures in `test/fixtures/golden/` and `test/fixtures/transactions/`, `test/mixin_bot/official_alignment_test.rb`, and `test/mixin_bot/official_core_parity_test.rb` pin wire formats and signatures against the official SDKs.
 
 ## Docs and releases
 
 - [README.md](README.md) is the entry point and uses absolute links because RubyGems renders it outside the repository. Task guides live in `docs/agent/` and are indexed by [llms.txt](llms.txt). `test/mixin_bot/docs_test.rb` fails on a broken link, an unknown `api.method` reference or an unknown `mixinbot` command in these files, so keep examples runnable.
 - `rake doc` builds the YARD reference into `doc/`. Generated output (`doc/`, `.yardoc/`) is ignored, not committed. Fix the YARD comment at any method you change: many wrappers are tagged `@return [Hash]` but return an `ApiEnvelope`.
-- [CI](.github/workflows/ci.yml) runs tests, RuboCop and the coverage check on Ruby 4.0 for pull requests and pushes to `main`.
+- [CI](.github/workflows/ci.yml) runs tests on Ruby 4.0 (and experimental Ruby 4.1), plus RuboCop and the coverage check on Ruby 4.0, for pull requests and pushes to `main`.
 - To release, update [`MixinBot::VERSION`](lib/mixin_bot/version.rb), `Gemfile.lock` and the matching [CHANGELOG.md](CHANGELOG.md) section, then push the `v<version>` tag. [The release workflow](.github/workflows/release.yml) checks the tag, publishes to RubyGems by trusted publishing and attaches the gem with the changelog notes to a GitHub Release. `bundle exec rake build` only builds the gem.
