@@ -14,25 +14,62 @@ AllCops:
 
 # SDK methods often mirror Go client signatures (long keyword lists, get_* names).
 Metrics/AbcSize:
-  Enabled: false
+  Max: 45
+  Exclude:
+    - test/**/*
+    - benchmark/**/*
+    # Binary wire codecs and pure-Ruby curve math stay flat to mirror specs/golden vectors.
+    - lib/mixin_bot/address.rb
+    - lib/mixin_bot/invoice.rb
+    - lib/mixin_bot/transaction/decoder.rb
+    - lib/mixin_bot/transaction/encoder.rb
+    - lib/mixin_bot/utils/ed25519_fallback.rb
+    # Deprecated legacy endpoints and interactive node setup CLI.
+    - lib/mixin_bot/api/legacy_transaction.rb
+    - lib/mixin_bot/api/legacy_user.rb
+    - lib/mixin_bot/cli/node.rb
 
 Metrics/BlockLength:
   Enabled: false
 
 Metrics/ClassLength:
-  Enabled: false
+  Max: 260
+  Exclude:
+    - test/**/*
+    - benchmark/**/*
 
 Metrics/CyclomaticComplexity:
-  Enabled: false
+  Max: 15
+  Exclude:
+    - test/**/*
+    - benchmark/**/*
+    # Binary wire codecs dispatch directly over versioned frame layouts.
+    - lib/mixin_bot/transaction/decoder.rb
+    - lib/mixin_bot/transaction/encoder.rb
 
 Metrics/MethodLength:
-  Enabled: false
+  Max: 45
+  Exclude:
+    - test/**/*
+    - benchmark/**/*
+    # Deprecated legacy transaction builder and interactive node setup wizard.
+    - lib/mixin_bot/api/legacy_transaction.rb
+    - lib/mixin_bot/cli/node.rb
 
 Metrics/ModuleLength:
-  Enabled: false
+  Max: 300
+  Exclude:
+    - test/**/*
+    - benchmark/**/*
 
 Metrics/PerceivedComplexity:
-  Enabled: false
+  Max: 15
+  Exclude:
+    - test/**/*
+    - benchmark/**/*
+    # Binary wire codecs dispatch directly over versioned frame layouts.
+    - lib/mixin_bot/transaction/decoder.rb
+    - lib/mixin_bot/transaction/encoder.rb
 
 Metrics/ParameterLists:
   Max: 8

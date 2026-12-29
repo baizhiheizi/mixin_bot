@@ -42,7 +42,11 @@ module MixinBot
         self.class.new(@x * other.to_i, @modulus)
       end
 
+      WORD_MASK = (1 << 64) - 1
+
       def to_bytes(bits = 256)
+        return [@x & WORD_MASK, (@x >> 64) & WORD_MASK, (@x >> 128) & WORD_MASK, (@x >> 192) & WORD_MASK].pack('Q<4') if bits == 256
+
         length = (bits + 7) / 8
         value = @x
         out = String.new(encoding: Encoding::BINARY, capacity: length)

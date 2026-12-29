@@ -102,7 +102,7 @@ module MixinBot
     def test_create_multisig_raw_tx_requires_array_receivers_and_senders
       error = assert_raises(MixinBot::ArgumentError) do
         MixinBot.api.create_multisig_raw_tx(
-          _asset_id: ASSET_ID, senders: [MixinBot.config.app_id], receivers: TEST_UID,
+          asset_id: ASSET_ID, senders: [MixinBot.config.app_id], receivers: TEST_UID,
           threshold: 1, inputs: SAMPLE_INPUTS, amount: '0.5', trace_id: SecureRandom.uuid
         )
       end
@@ -110,7 +110,7 @@ module MixinBot
 
       error = assert_raises(MixinBot::ArgumentError) do
         MixinBot.api.create_multisig_raw_tx(
-          _asset_id: ASSET_ID, senders: MixinBot.config.app_id, receivers: [TEST_UID],
+          asset_id: ASSET_ID, senders: MixinBot.config.app_id, receivers: [TEST_UID],
           threshold: 1, inputs: SAMPLE_INPUTS, amount: '0.5', trace_id: SecureRandom.uuid
         )
       end
@@ -120,7 +120,7 @@ module MixinBot
     def test_create_multisig_raw_tx_rejects_threshold_exceeding_receivers
       error = assert_raises(MixinBot::ArgumentError) do
         MixinBot.api.create_multisig_raw_tx(
-          _asset_id: ASSET_ID,
+          asset_id: ASSET_ID,
           senders: [MixinBot.config.app_id],
           receivers: [TEST_UID],
           threshold: 2,
@@ -136,7 +136,7 @@ module MixinBot
     def test_create_multisig_raw_tx_calls_safe_keys_endpoint
       trace_id = SecureRandom.uuid
       MixinBot.api.create_multisig_raw_tx(
-        _asset_id: ASSET_ID,
+        asset_id: ASSET_ID,
         senders: [MixinBot.config.app_id],
         receivers: [TEST_UID],
         threshold: 1,
@@ -150,7 +150,7 @@ module MixinBot
     def test_create_multisig_raw_tx_returns_a_hex_string
       trace_id = SecureRandom.uuid
       raw = MixinBot.api.create_multisig_raw_tx(
-        _asset_id: ASSET_ID,
+        asset_id: ASSET_ID,
         senders: [MixinBot.config.app_id],
         receivers: [TEST_UID],
         threshold: 1,
@@ -167,7 +167,7 @@ module MixinBot
     def test_create_multisig_raw_tx_decodes_round_trip
       trace_id = SecureRandom.uuid
       raw = MixinBot.api.create_multisig_raw_tx(
-        _asset_id: ASSET_ID,
+        asset_id: ASSET_ID,
         senders: [MixinBot.config.app_id],
         receivers: [TEST_UID],
         threshold: 1,
@@ -186,7 +186,7 @@ module MixinBot
       trace_id = SecureRandom.uuid
       extra_value = 'test of extra'
       raw = MixinBot.api.create_multisig_raw_tx(
-        _asset_id: ASSET_ID,
+        asset_id: ASSET_ID,
         senders: [MixinBot.config.app_id],
         receivers: [TEST_UID],
         threshold: 1,
@@ -204,7 +204,7 @@ module MixinBot
     def test_create_multisig_raw_tx_default_extra_is_empty
       trace_id = SecureRandom.uuid
       raw = MixinBot.api.create_multisig_raw_tx(
-        _asset_id: ASSET_ID,
+        asset_id: ASSET_ID,
         senders: [MixinBot.config.app_id],
         receivers: [TEST_UID],
         threshold: 1,
@@ -219,7 +219,7 @@ module MixinBot
     def test_create_multisig_raw_tx_coerces_amount_string
       trace_id = SecureRandom.uuid
       raw = MixinBot.api.create_multisig_raw_tx(
-        _asset_id: ASSET_ID,
+        asset_id: ASSET_ID,
         senders: [MixinBot.config.app_id],
         receivers: [TEST_UID],
         threshold: 1,
@@ -831,7 +831,7 @@ module MixinBot
       end
 
       raw = MixinBot.api.create_multisig_raw_tx(
-        _asset_id: ASSET_ID,
+        asset_id: ASSET_ID,
         senders: [TEST_UID_2, MixinBot.config.app_id],
         receivers: [TEST_UID_2, TEST_UID],
         threshold: 2,
@@ -849,7 +849,7 @@ module MixinBot
     def test_create_multisig_raw_tx_supports_xin_receivers_and_exact_match_without_change
       trace_id = SecureRandom.uuid
       raw = MixinBot.api.create_multisig_raw_tx(
-        _asset_id: ASSET_ID,
+        asset_id: ASSET_ID,
         senders: [MixinBot.config.app_id],
         receivers: [MixinBot::MainAddress::STORAGE_ADDRESS],
         threshold: 1,
@@ -876,7 +876,7 @@ module MixinBot
       end
 
       raw = MixinBot.api.create_multisig_raw_tx(
-        _asset_id: ASSET_ID,
+        asset_id: ASSET_ID,
         senders: [MixinBot.config.app_id],
         receivers: [TEST_UID],
         threshold: 1,
@@ -888,6 +888,20 @@ module MixinBot
       assert_equal 1, keys_bodies.size
       assert_equal 1, keys_bodies.first.size
       assert_equal 1, MixinBot.utils.decode_raw_transaction(raw)[:outputs].size
+    end
+
+    def test_create_multisig_raw_tx_accepts_legacy_underscore_asset_id
+      raw = MixinBot.api.create_multisig_raw_tx(
+        _asset_id: ASSET_ID,
+        senders: [MixinBot.config.app_id],
+        receivers: [TEST_UID],
+        threshold: 1,
+        inputs: SAMPLE_INPUTS,
+        amount: '1',
+        trace_id: SecureRandom.uuid
+      )
+
+      assert raw.start_with?('7777')
     end
 
     def test_create_safe_multisig_transfer_accepts_minimal_partial_sign_response

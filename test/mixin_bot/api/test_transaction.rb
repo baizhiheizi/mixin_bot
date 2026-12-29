@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require 'base64'
 
 module MixinBot
   class TestTransaction < Minitest::Test
@@ -58,6 +59,42 @@ module MixinBot
         token = req.headers['Authorization']&.delete_prefix('Bearer ')
         payload = JSON.parse(Base64.urlsafe_decode64(token.split('.')[1]))
         payload['uid'] == TEST_UID_2
+      end
+    end
+
+    def test_transaction_signer_rejects_missing_or_short_spend_key
+      raw = MixinBot::Transaction.new(
+        version: 5,
+        asset: '11' * 32,
+        extra: '',
+        references: [],
+        inputs: [{ 'hash' => '22' * 32, 'index' => 0 }],
+        outputs: [{ 'type' => 0, 'amount' => '1', 'keys' => ['33' * 32], 'mask' => '44' * 32, 'script' => 'fffe01' }]
+      ).encode.hex
+      empty_config = MixinBot::Configuration.new
+
+      assert_raises(MixinBot::ArgumentError) do
+        Safe::TransactionSigner.sign_real(config: empty_config, raw:, utxos: [], request: { 'views' => [] }, spend_key: nil)
+      end
+      assert_raises(MixinBot::ArgumentError) do
+        Safe::TransactionSigner.sign_real(config: empty_config, raw:, utxos: [], request: { 'views' => [] }, spend_key: 'aa' * 16)
+      end
+    end
+
+    def test_create_object_storage_transaction_does_not_forward_references
+      calls = []
+      api = MixinBot.api
+
+      with_singleton_methods(api, create_safe_transfer: ->(**kwargs) { calls << kwargs }) do
+        api.create_object_storage_transaction(extra: 'hello', trace_id: 'trace-1', references: ['ref-1'])
+        api.create_object_storage_transaction(extra: 'hello', trace_id: 'trace-2', _references: ['ref-2'])
+      end
+
+      assert_equal 2, calls.size
+      calls.each do |kwargs|
+        refute_includes kwargs.keys, :references
+        refute_includes kwargs.keys, :_references
+        assert_equal 'trace', kwargs[:trace_id][0, 5]
       end
     end
   end
