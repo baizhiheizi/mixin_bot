@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [5.0.0] - 2027-01-01
 
 ### Added
 
@@ -28,12 +28,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Migration: add `gem 'async-websocket', '~> 0.30'` if using Blaze or `authorize_code`, and `gem 'eth', '>= 0.5.17', '< 0.6'` with `require 'mixin_bot/mvm'` if using MVM. Require `mixin_bot/cli` explicitly if embedding the CLI in Ruby.
 
 - **Architecture, JWT/crypto, and CLI cleanup (#314, #315).** Replaced `jose` runtime usage with native OpenSSL `RS512`/`OAEP-SHA256`, libsodium `sk_to_curve25519`, `Utils::Scalar`, and `Utils::Ed25519Fallback` (enforcing `OpenSSL::PKey::RSA` in `sign_rs512_jwt`). Eliminated all cross-module SCC cycles across `MixinBot::API`, added a `pack('Q<4')` fast path in `Scalar#to_bytes(256)`, and auto-generated `CLISchema` directly from `CLIRunner` declarations.
+- **Encrypted message batch, routing, polling, and codec performance.** Added bounded FIFO caching for validated `MainAddress` public keys, indexed `(category, action)` dispatch in `Blaze::Router`, indexed pending/cursor lookups in `Outputs::MemoryStores`, a fast path for wide fields in `Utils::Cursor#read_int`, faster encrypted message batch processing, and direct `instance_method#owner` lookup in `CLI::Base#api_method_owner`.
+- **Documentation overhaul (#316).** Rewrote `README.md` and refreshed `API_COVERAGE.md`, `AGENTS.md`, `llms.txt`, generator `USAGE` files, and the task guides in `docs/agent/`.
 
 ### Fixed
 
 - **Shell-free native `mixin` CLI invocation in `MixinBot::API` and `NodeCLI` (#311, #312).** `encode_raw_transaction_native`, `decode_raw_transaction_native`, `command?`, and `NodeCLI` now pass argv elements to `Open3.capture3` instead of interpolating into a shell string, validate JSON/hex inputs (raising `MixinBot::ArgumentError`), and check command exit status. Removed `NodeCLI` `eval()` and load-time `StdoutRouter.enable`, and added `--node` / `MIXIN_NODE_RPC`.
 - **Multi-bot isolation and Phase 0 bug fixes (#312).** Removed the `send_raw_transaction` alias that shadowed `API::Rpc#send_raw_transaction`; fixed global-state leaks in `create_collectible_transfer` (now forwarding `spend_key` and verifying Safe transaction requests), `build_inscribe_transaction`, and `verify_pin`; fixed `MixAddress#to_safe_recipient(amount: nil)` `NameError`; stopped mutating caller hashes in `API::EncryptedMessage`; fixed `MVM.nft`/`registry` memoization with params, `MVM::Client` cache key/logger/decoder/timeout, and zero-padded `collection.to_s(16)` in `MVM::Nft#collection_from_contract`; made `Computer` initialize its connection mutex eagerly; and pointed `release.yml` at `pkg/mixin_bot-*.gem`.
 - **Safe signer and helper keyword compatibility (#315).** Guarded `spend_key` presence and length in `Safe::TransactionSigner.sign_real` (raising `MixinBot::ArgumentError`), simplified `estimate_storage_cost`, and accepted `asset_id:` and `references:` keywords alongside legacy `_asset_id:` / `_references:` in multisig and storage helpers.
+- **`X-Request-Id` header matching JWT `jti` on REST and Blaze requests (#317).** `Client#fetch_get`, `#fetch_post`, and `#fetch_post_array` now accept `request_id:` and send `X-Request-Id` matching the JWT `jti` (extracting `jti` from a caller-provided token or generating a UUID); `API#blaze` sends `X-Request-Id` matching its handshake JWT `jti`; and `API#get_tip_node` forwards `request_id:` through `fetch_get`.
+- **Base64 key decoding, RSA shared key, legacy user upgrade, and `update_me` biography (#307).** `Utils::Decoder#decode_key` falls back to strict standard Base64 when URL-safe decoding fails; RSA shared-key derivation uses `config.session_id`; `API#upgrade_legacy_user` uses `rsa_mgf1_md: 'sha256'` and `cipher.padding = 0`; and `API#update_me` supports `biography:`, compacts nil fields, and forwards `access_token:` as a keyword option instead of in the JSON body.
+- **Plain message payload field alignment.** `API::Message#base_message_params` sends `data_base64` instead of `data`, matching the Mixin API wire format.
 
 ### Removed
 
