@@ -62,33 +62,33 @@ module MixinBot
     ##
     # Explicit query-string GET (preferred for new code).
     #
-    def fetch_get(path, query: nil, access_token: nil, exp_in: 300, scp: 'FULL')
+    def fetch_get(path, query: nil, access_token: nil, exp_in: 300, scp: 'FULL', request_id: nil)
       q = (query || {}).dup
       q.compact!
       body = ''
       full_path = q.empty? ? path : "#{path}?#{URI.encode_www_form(q.sort_by { |k, _| k.to_s })}"
-      token = Support.presence(access_token) || sign_token('GET', full_path, body, exp_in:, scp:)
-      response = conn.get(full_path, headers: authorization_headers(token))
+      headers = request_headers('GET', full_path, body, access_token:, exp_in:, scp:, request_id:)
+      response = conn.get(full_path, headers:)
       parse_response!(verb: 'GET', path: full_path, body:, response:)
     end
 
     ##
     # Explicit JSON-object POST (preferred for new code).
     #
-    def fetch_post(path, body:, access_token: nil, exp_in: 300, scp: 'FULL')
+    def fetch_post(path, body:, access_token: nil, exp_in: 300, scp: 'FULL', request_id: nil)
       payload = body.is_a?(String) ? body : body.compact.to_json
-      token = Support.presence(access_token) || sign_token('POST', path, payload, exp_in:, scp:)
-      response = conn.post(path, payload, headers: authorization_headers(token))
+      headers = request_headers('POST', path, payload, access_token:, exp_in:, scp:, request_id:)
+      response = conn.post(path, payload, headers:)
       parse_response!(verb: 'POST', path:, body: payload, response:)
     end
 
     ##
     # Explicit JSON-array POST (e.g. +/users/fetch+, +/safe/keys+).
     #
-    def fetch_post_array(path, array_body, access_token: nil, exp_in: 300, scp: 'FULL')
+    def fetch_post_array(path, array_body, access_token: nil, exp_in: 300, scp: 'FULL', request_id: nil)
       payload = array_body.to_json
-      token = Support.presence(access_token) || sign_token('POST', path, payload, exp_in:, scp:)
-      response = conn.post(path, payload, headers: authorization_headers(token))
+      headers = request_headers('POST', path, payload, access_token:, exp_in:, scp:, request_id:)
+      response = conn.post(path, payload, headers:)
       parse_response!(verb: 'POST', path:, body: payload, response:)
     end
 
@@ -113,23 +113,49 @@ module MixinBot
       @conn_key = key
     end
 
+    def request_headers(method, uri, body, access_token:, exp_in:, scp:, request_id:)
+      provided_token = Support.presence(access_token)
+      resolved_request_id = Support.presence(request_id)
+
+      if provided_token
+        resolved_request_id ||= extract_jwt_jti(provided_token) || SecureRandom.uuid
+        token = provided_token
+      else
+        resolved_request_id ||= SecureRandom.uuid
+        token = sign_token(method, uri, body, exp_in:, scp:, request_id: resolved_request_id)
+      end
+
+      { 'X-Request-Id' => resolved_request_id }.merge(authorization_headers(token))
+    end
+
     def authorization_headers(token)
       return {} if Support.blank?(token)
 
-      { Authorization: format('Bearer %<access_token>s', access_token: token) }
+      { 'Authorization' => format('Bearer %<access_token>s', access_token: token) }
     end
 
-    def sign_token(method, uri, body, exp_in:, scp:)
+    def sign_token(method, uri, body, exp_in:, scp:, request_id: nil)
       MixinBot.utils.access_token(
         method,
         uri,
         body,
         exp_in:,
         scp:,
+        request_id:,
         app_id: config.app_id,
         session_id: config.session_id,
         private_key: config.session_private_key
       )
+    end
+
+    def extract_jwt_jti(token)
+      segments = token.to_s.split('.')
+      return nil unless segments.size == 3
+
+      payload = JSON.parse(Support::Base64.urlsafe_decode64(segments[1]))
+      Support.presence(payload['jti']) if payload.is_a?(Hash)
+    rescue ::ArgumentError, JSON::ParserError
+      nil
     end
 
     def parse_response!(verb:, path:, body:, response:)

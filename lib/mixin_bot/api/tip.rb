@@ -13,11 +13,7 @@ module MixinBot
 
       def get_tip_node(path, request_id: nil, access_token: nil)
         url = format('/external/tip/%<path>s', path:)
-        if Support.present?(request_id)
-          client.fetch_get url, access_token: access_token || ''
-        else
-          client.get url, access_token: access_token || ''
-        end
+        client.fetch_get url, access_token: access_token || '', request_id:
       end
       alias get_tip_node_by_path get_tip_node
 
