@@ -5,7 +5,7 @@ module MixinBot
     # Fiber-based Blaze WebSocket client built on +async-websocket+.
     #
     # Connects to +wss://<blaze_host>/+ using the +Mixin-Blaze-1+ subprotocol,
-    # Bearer JWT, and User-Agent headers, forcing the HTTP/1 upgrade path via
+    # Bearer JWT, X-Request-Id, and User-Agent headers, forcing the HTTP/1 upgrade path via
     # ALPN. The frame codec (+ws_message+, +write_ws_message+,
     # +list_pending_message+, +acknowledge_message_receipt+) is shared across
     # connections.
@@ -43,7 +43,8 @@ module MixinBot
       def blaze(handler: nil, endpoint_options: {}, proxy_ssl_context: nil, &)
         require 'mixin_bot/blaze'
         handler ||= Async::WebSocket::Connection
-        access_token = access_token('GET', '/', '')
+        request_id = SecureRandom.uuid
+        access_token = access_token('GET', '/', '', request_id:)
         authorization = format('Bearer %<access_token>s', access_token:)
         url = format('wss://%<host>s/', host: config.blaze_host)
         opts = {
@@ -72,7 +73,7 @@ module MixinBot
         Async::WebSocket::Client.connect(
           endpoint,
           protocols: ['Mixin-Blaze-1'],
-          headers: { 'Authorization' => authorization, 'User-Agent' => "mixin_bot/#{MixinBot::VERSION}" },
+          headers: { 'Authorization' => authorization, 'User-Agent' => "mixin_bot/#{MixinBot::VERSION}", 'X-Request-Id' => request_id },
           handler: handler,
           &
         )

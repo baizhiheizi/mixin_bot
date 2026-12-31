@@ -85,11 +85,19 @@ module MixinBot
     end
 
     def test_sends_the_bearer_authorization_and_user_agent_headers
-      captured = capture_connect { MixinBot.api.blaze }
-      headers = captured[:options][:headers]
+      %i[blaze blaze_async].each do |method_name|
+        captured = capture_connect { MixinBot.api.public_send(method_name) }
+        headers = captured[:options][:headers]
 
-      assert_match(/\ABearer .+\z/, headers['Authorization'])
-      assert_equal "mixin_bot/#{MixinBot::VERSION}", headers['User-Agent']
+        assert_match(/\ABearer .+\z/, headers['Authorization'])
+        assert_equal "mixin_bot/#{MixinBot::VERSION}", headers['User-Agent']
+        assert_match UUID_PATTERN, headers['X-Request-Id']
+
+        token = headers['Authorization'].delete_prefix('Bearer ')
+        payload = JSON.parse(MixinBot::Support::Base64.urlsafe_decode64(token.split('.')[1]))
+        assert_equal headers['X-Request-Id'], payload['jti']
+        assert_equal Digest::SHA256.hexdigest('GET/'), payload['sig']
+      end
     end
 
     def test_passes_the_handler_through_to_the_client

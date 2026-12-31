@@ -163,7 +163,155 @@ module MixinBot
       assert_equal 1, attempts
     end
 
+    def test_fetch_get_sends_matching_x_request_id_and_jwt_jti_with_query
+      api = build_signed_api
+      offset = '2026-12-30T08:35:28.911954Z'
+      full_path = "/safe/snapshots?limit=500&offset=#{URI.encode_www_form_component(offset)}&order=ASC"
+      captured = nil
+      stub = WebMock.stub_request(:get, "https://api.mixin.one#{full_path}")
+                    .with { |req| captured = req }
+                    .to_return(status: 200, body: '{"data":[]}', headers: { 'Content-Type' => 'application/json' })
+
+      api.safe_snapshots(limit: 500, offset:, order: 'ASC')
+
+      payload = assert_matching_request_id!(captured)
+      assert_equal Digest::SHA256.hexdigest("GET#{full_path}"), payload['sig']
+    ensure
+      WebMock.remove_request_stub(stub) if stub
+    end
+
+    def test_fetch_post_sends_matching_x_request_id_and_jwt_jti
+      api = build_signed_api
+      body = { full_name: 'Test' }
+      captured = nil
+      stub = WebMock.stub_request(:post, 'https://api.mixin.one/me')
+                    .with { |req| captured = req }
+                    .to_return(status: 200, body: '{"data":{}}', headers: { 'Content-Type' => 'application/json' })
+
+      api.client.fetch_post('/me', body:)
+
+      payload = assert_matching_request_id!(captured)
+      assert_equal Digest::SHA256.hexdigest("POST/me#{body.to_json}"), payload['sig']
+    ensure
+      WebMock.remove_request_stub(stub) if stub
+    end
+
+    def test_fetch_post_array_sends_matching_x_request_id_and_jwt_jti
+      api = build_signed_api
+      messages = [{ message_id: 'm1' }]
+      captured = nil
+      stub = WebMock.stub_request(:post, 'https://api.mixin.one/messages')
+                    .with { |req| captured = req }
+                    .to_return(status: 200, body: '{"data":[]}', headers: { 'Content-Type' => 'application/json' })
+
+      api.client.fetch_post_array('/messages', messages)
+
+      payload = assert_matching_request_id!(captured)
+      assert_equal Digest::SHA256.hexdigest("POST/messages#{messages.to_json}"), payload['sig']
+    ensure
+      WebMock.remove_request_stub(stub) if stub
+    end
+
+    def test_explicit_request_id_sets_header_and_jti_including_get_tip_node
+      api = build_signed_api
+      custom_id = SecureRandom.uuid
+      captured = nil
+      stub = WebMock.stub_request(:get, 'https://api.mixin.one/external/tip/node')
+                    .with { |req| captured = req }
+                    .to_return(status: 200, body: '{"data":{}}', headers: { 'Content-Type' => 'application/json' })
+
+      api.get_tip_node('node', request_id: custom_id)
+
+      assert_equal custom_id, captured.headers['X-Request-Id']
+      payload = decode_jwt_payload(captured.headers['Authorization'].delete_prefix('Bearer '))
+      assert_equal custom_id, payload['jti']
+    ensure
+      WebMock.remove_request_stub(stub) if stub
+    end
+
+    def test_explicit_access_token_with_jti_reuses_jti_as_x_request_id
+      api = build_signed_api
+      expected_jti = SecureRandom.uuid
+      token = api.access_token('GET', '/me', '', request_id: expected_jti)
+      captured = nil
+      stub = WebMock.stub_request(:get, 'https://api.mixin.one/me')
+                    .with { |req| captured = req }
+                    .to_return(status: 200, body: '{"data":{}}', headers: { 'Content-Type' => 'application/json' })
+
+      api.me(access_token: token)
+
+      assert_equal expected_jti, captured.headers['X-Request-Id']
+      assert_equal "Bearer #{token}", captured.headers['Authorization']
+    ensure
+      WebMock.remove_request_stub(stub) if stub
+    end
+
+    def test_explicit_access_token_without_jti_generates_uuid_and_preserves_token
+      api = build_signed_api
+      oauth_payload = Support::Base64.urlsafe_encode64(
+        { aid: 'a1', exp: 1_900_000_000, iat: 1_700_000_000, iss: 'i1', scp: 'FULL' }.to_json,
+        padding: false
+      )
+      oauth_token = "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9.#{oauth_payload}.sig"
+      opaque_token = 'opaque-token-value'
+
+      [oauth_token, opaque_token].each do |token|
+        captured = nil
+        stub = WebMock.stub_request(:get, 'https://api.mixin.one/me')
+                      .with { |req| captured = req }
+                      .to_return(status: 200, body: '{"data":{}}', headers: { 'Content-Type' => 'application/json' })
+
+        api.me(access_token: token)
+
+        assert_match(/\A\h{8}-\h{4}-\h{4}-\h{4}-\h{12}\z/, captured.headers['X-Request-Id'])
+        assert_equal "Bearer #{token}", captured.headers['Authorization']
+      ensure
+        WebMock.remove_request_stub(stub) if stub
+      end
+    end
+
+    def test_client_post_preserves_request_id_in_body_payload
+      api = build_signed_api
+      captured = nil
+      stub = WebMock.stub_request(:post, 'https://api.mixin.one/items')
+                    .with { |req| captured = req }
+                    .to_return(status: 200, body: '{"data":{}}', headers: { 'Content-Type' => 'application/json' })
+
+      api.client.post('/items', request_id: 'payload-id')
+
+      assert_equal({ 'request_id' => 'payload-id' }, JSON.parse(captured.body))
+      payload = assert_matching_request_id!(captured)
+      refute_equal 'payload-id', payload['jti']
+    ensure
+      WebMock.remove_request_stub(stub) if stub
+    end
+
     private
+
+    def build_signed_api
+      seed = Digest::SHA256.digest('mixin-bot-request-id-test-seed')
+      server_key = Digest::SHA256.digest('mixin-bot-request-id-server-key')
+      MixinBot::API.new(
+        app_id: '00000000-0000-0000-0000-000000001111',
+        session_id: '00000000-0000-0000-0000-000000002222',
+        session_private_key: Support::Base64.urlsafe_encode64(seed, padding: false),
+        server_public_key: Support::Base64.urlsafe_encode64(server_key, padding: false)
+      )
+    end
+
+    def assert_matching_request_id!(request)
+      request_id = request.headers['X-Request-Id']
+      token = request.headers['Authorization'].to_s.delete_prefix('Bearer ')
+      payload = decode_jwt_payload(token)
+
+      assert_match(/\A\h{8}-\h{4}-\h{4}-\h{4}-\h{12}\z/, request_id)
+      assert_equal request_id, payload['jti']
+      payload
+    end
+
+    def decode_jwt_payload(token)
+      JSON.parse(Support::Base64.urlsafe_decode64(token.split('.')[1]))
+    end
 
     def with_cleared_proxy_env
       keys = %w[http_proxy HTTP_PROXY https_proxy HTTPS_PROXY all_proxy ALL_PROXY]
