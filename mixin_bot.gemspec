@@ -30,7 +30,6 @@ Gem::Specification.new do |s|
   s.executables   = ['mixinbot']
 
   s.add_dependency 'bigdecimal', '>= 3.1'
-  s.add_dependency 'blake3-rb', '~> 1.5'
   s.add_dependency 'rbnacl', '~> 7.1'
 
   s.metadata['rubygems_mfa_required'] = 'true'

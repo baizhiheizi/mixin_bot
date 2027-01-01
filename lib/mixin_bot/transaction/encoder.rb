@@ -49,7 +49,7 @@ module MixinBot
 
           if compute_hash
             payload = bytes.bytesize == signature_offset + 2 ? bytes : bytes.byteslice(0, signature_offset) << Transaction::NULL_BINARY
-            @tx.hash = Digest::Blake3.hexdigest(payload)
+            @tx.hash = MixinBot::Crypto::Blake3.hexdigest(payload)
           end
         elsif compute_hash
           @tx.hash = MixinBot.utils.sha3_256_hex(bytes)

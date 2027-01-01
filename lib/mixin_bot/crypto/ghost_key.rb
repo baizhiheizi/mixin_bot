@@ -17,11 +17,11 @@ module MixinBot
         raise ArgumentError, 'invalid ghost output index' unless valid_index
 
         index_bytes = encode_varint(output_index)
-        hash1 = ::Digest::Blake3.digest(pkey + index_bytes)
-        hash2 = ::Digest::Blake3.digest(hash1)
+        hash1 = MixinBot::Crypto::Blake3.digest(pkey + index_bytes)
+        hash2 = MixinBot::Crypto::Blake3.digest(hash1)
         scalar = scalar_from_bytes(hash1 + hash2).to_bytes(256)
-        hash3 = ::Digest::Blake3.digest(scalar)
-        hash4 = ::Digest::Blake3.digest(hash3)
+        hash3 = MixinBot::Crypto::Blake3.digest(scalar)
+        hash4 = MixinBot::Crypto::Blake3.digest(hash3)
 
         hash3 + hash4
       end
@@ -62,9 +62,9 @@ module MixinBot
       private
 
       def ghost_trace_and_seed_hashes(trace_id, output_index)
-        trace_hash = ::Digest::Blake3.digest(trace_id.to_s)
+        trace_hash = MixinBot::Crypto::Blake3.digest(trace_id.to_s)
         index_bytes = output_index.zero? ? ''.b : MixinBot::Utils.pack_int(output_index)
-        [trace_hash, ::Digest::Blake3.digest(trace_hash + index_bytes)]
+        [trace_hash, MixinBot::Crypto::Blake3.digest(trace_hash + index_bytes)]
       end
 
       def deterministic_xin_ghost_seed(trace_id, output_index, spend_key)
@@ -75,7 +75,7 @@ module MixinBot
         decoded = MixinBot.utils.decode_key(spend_key || MixinBot.config.spend_key)
         raise ArgumentError, 'invalid spend key' unless decoded.is_a?(String) && decoded.bytesize >= 32
 
-        trace_hash + ::Digest::Blake3.digest(seed_hash + decoded.byteslice(0, 32))
+        trace_hash + MixinBot::Crypto::Blake3.digest(seed_hash + decoded.byteslice(0, 32))
       end
 
       def encode_varint(value)

@@ -54,7 +54,7 @@ module MixinBot
           raise ArgumentError, 'trailing transaction bytes' unless @buf.empty?
 
           unsigned = num.zero? ? raw : raw.byteslice(0, signature_offset) << Transaction::NULL_BINARY
-          @tx.hash = Digest::Blake3.hexdigest(unsigned)
+          @tx.hash = MixinBot::Crypto::Blake3.hexdigest(unsigned)
         end
 
         @tx

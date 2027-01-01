@@ -2,7 +2,7 @@
 
 module MixinBot
   module Crypto
-    # Hash and deterministic UUIDv3 helpers backed by stdlib OpenSSL and Digest.
+    # Hash and deterministic UUIDv3 helpers backed by stdlib OpenSSL, Digest, and pure-Ruby BLAKE3.
     module Digest
       def sha3_256(data) # rubocop:disable Naming/VariableNumber
         OpenSSL::Digest.new('SHA3-256').digest(data)
@@ -13,11 +13,11 @@ module MixinBot
       end
 
       def blake3(data)
-        ::Digest::Blake3.digest(data)
+        MixinBot::Crypto::Blake3.digest(data)
       end
 
       def blake3_hex(data)
-        ::Digest::Blake3.hexdigest(data)
+        MixinBot::Crypto::Blake3.hexdigest(data)
       end
 
       def md5_uuid_v3(*parts)
