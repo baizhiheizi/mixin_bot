@@ -90,7 +90,7 @@ GEM
     diff-lcs (2.1.0)
     drb (2.2.3)
     ecdsa (1.2.0)
-    erb (6.0.7)
+    erb (6.1.0)
     erubi (1.13.1)
     eth (0.5.18)
       base64 (~> 0.1)
@@ -176,8 +176,8 @@ GEM
     pp (0.6.4)
       prettyprint
     prettyprint (0.2.0)
-    prism (2.1.0)
-    prism (2.1.0-x86_64-linux-gnu)
+    prism (2.3.0)
+    prism (2.3.0-x86_64-linux-gnu)
     protocol-hpack (1.5.1)
     protocol-http (0.72.1)
     protocol-http1 (0.41.1)
@@ -232,7 +232,7 @@ GEM
       rake-compiler-dock (= 1.12.0)
     rbnacl (7.1.2)
       ffi (~> 1)
-    rbs (4.2.0)
+    rbs (4.4.1)
       logger
       prism (>= 1.6.0)
       tsort
@@ -241,7 +241,7 @@ GEM
       pkg-config (~> 1.5)
       rubyzip (~> 3.4)
     rbtree (0.4.7)
-    rdoc (8.1.0)
+    rdoc (8.2.0)
       erb
       prism (>= 1.6.0)
       rbs (>= 4.0.0)
