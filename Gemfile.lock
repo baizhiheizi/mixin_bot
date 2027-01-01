@@ -1,7 +1,7 @@
 PATH
   remote: .
   specs:
-    mixin_bot (5.0.0)
+    mixin_bot (5.1.0)
       bigdecimal (>= 3.1)
       rbnacl (~> 7.1)
 

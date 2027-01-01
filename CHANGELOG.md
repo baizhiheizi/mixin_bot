@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.1.0] - 2027-01-02
+
+### Added
+
+- **Ruby 4.1.0 compatibility and pure-Ruby BLAKE3 (#323).** Added a pure-Ruby BLAKE3 v1.0 implementation (`MixinBot::Crypto::Blake3`) with official test vectors (`0B`–`102400B`), promoted Ruby `4.1` to a required CI test matrix job alongside Ruby `4.0`, and upgraded `Gemfile.lock` to Bundler `4.1.4` and `nokogiri 1.20.0`.
+
+### Changed
+
+- **Reduced core runtime dependencies to 2 direct gems (#323).** Routed all BLAKE3 hashing through `MixinBot::Crypto::Blake3` and kept `required_ruby_version = '>= 4.0.0'` with zero external BLAKE3 or Rust toolchain dependencies.
+
+### Removed
+
+- **`blake3-rb` runtime dependency (#323).** Removed `blake3-rb` from `mixin_bot.gemspec` (along with its transitive `rb_sys` and `rake-compiler-dock` build dependencies) and `require 'digest/blake3'` from `lib/mixin_bot.rb`; `CoreIsolationTest` now blocks `digest/blake3` and `Digest::Blake3`.
+
 ## [5.0.0] - 2027-01-01
 
 ### Added
