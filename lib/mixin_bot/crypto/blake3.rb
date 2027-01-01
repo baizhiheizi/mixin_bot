@@ -58,52 +58,42 @@ module MixinBot
             chunk_counter += 1
             total_chunks = chunk_counter
             while total_chunks.nobits?(1)
-              new_cv = compress(IV, cv_stack.pop + new_cv, 0, BLOCK_LEN, PARENT)
+              new_cv = compress(IV, cv_stack.pop.concat(new_cv), 0, BLOCK_LEN, PARENT)
               total_chunks >>= 1
             end
             cv_stack.push(new_cv)
           end
 
           cv = compress_chunk(input, offset, total - offset, chunk_counter, root: false)
-          cv = compress(IV, cv_stack.pop + cv, 0, BLOCK_LEN, PARENT) while cv_stack.size > 1
-          compress(IV, cv_stack.pop + cv, 0, BLOCK_LEN, PARENT | ROOT).pack('V8')
+          cv = compress(IV, cv_stack.pop.concat(cv), 0, BLOCK_LEN, PARENT) while cv_stack.size > 1
+          compress(IV, cv_stack.pop.concat(cv), 0, BLOCK_LEN, PARENT | ROOT).pack('V8')
         end
 
         def compress_chunk(input, offset, len, counter, root:)
-          if len.zero?
-            flags = CHUNK_START | CHUNK_END | (root ? ROOT : 0)
-            return compress(IV, ZERO_BLOCK, counter, 0, flags)
-          end
+          return compress(IV, ZERO_BLOCK, counter, 0, CHUNK_START | CHUNK_END | (root ? ROOT : 0)) if len.zero?
 
           cv = IV
-          blocks = (len + BLOCK_LEN - 1) / BLOCK_LEN
-          blocks.times do |index|
-            pos = offset + (index * BLOCK_LEN)
-            remaining = len - (index * BLOCK_LEN)
-            block_words, block_len = read_block(input, pos, remaining)
-            flags = block_flags(index, blocks, root:)
-            cv = compress(cv, block_words, counter, block_len, flags)
+          pos = offset
+          remaining = len
+          flags = CHUNK_START
+          while remaining > BLOCK_LEN
+            cv = compress(cv, input.unpack('V16', offset: pos), counter, BLOCK_LEN, flags)
+            flags = 0
+            pos += BLOCK_LEN
+            remaining -= BLOCK_LEN
           end
-          cv
+
+          flags |= CHUNK_END
+          flags |= ROOT if root
+          words = read_last_block(input, pos, remaining)
+          compress(cv, words, counter, remaining, flags)
         end
 
-        def read_block(input, pos, remaining)
-          if remaining >= BLOCK_LEN
-            [input.unpack("@#{pos}V16"), BLOCK_LEN]
-          else
-            padded = input.byteslice(pos, remaining) << ("\0".b * (BLOCK_LEN - remaining))
-            [padded.unpack('V16'), remaining]
-          end
-        end
+        def read_last_block(input, pos, remaining)
+          return input.unpack('V16', offset: pos) if remaining == BLOCK_LEN
 
-        def block_flags(index, blocks, root:)
-          flags = 0
-          flags |= CHUNK_START if index.zero?
-          if index == blocks - 1
-            flags |= CHUNK_END
-            flags |= ROOT if root
-          end
-          flags
+          padded = input.byteslice(pos, remaining) << ("\0".b * (BLOCK_LEN - remaining))
+          padded.unpack('V16')
         end
 
         def compress(chaining_value, block_words, counter, block_len, flags)
