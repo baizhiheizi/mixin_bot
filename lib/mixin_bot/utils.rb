@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative 'crypto/blake3'
 require_relative 'crypto/digest'
 require_relative 'crypto/jwt'
 require_relative 'crypto/ed25519'

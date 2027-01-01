@@ -67,7 +67,7 @@ module MixinBot
       end
 
       def sign(msg, key:)
-        sign_transaction_hash(::Digest::Blake3.digest(msg), key:, public_key: shared_public_key(key))
+        sign_transaction_hash(MixinBot::Crypto::Blake3.digest(msg), key:, public_key: shared_public_key(key))
       end
 
       def sign_transaction_hash(msg, key:, public_key:)

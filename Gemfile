@@ -13,9 +13,12 @@ gem 'benchmark' # dev-only: used by benchmark/batches.rb (not a default gem on R
 # 0.5.17+ pulls openssl ~> 3.3 (works on Ruby 4); older 0.5.x pinned openssl < 4 and broke Ruby 4.
 gem 'eth', '>= 0.5.17', '< 0.6' # dev-only: optional MVM tests
 gem 'fastimage'
+# Temporary until ffi (> 1.17.4) and prism (> 2.3.0) publish Ruby 4.1 precompiled gems.
+gem 'ffi', force_ruby_platform: true
 gem 'jose', '~> 1.1' # dev-only: oracle tests for curve math, JWT, and OAEP decrypt
 gem 'minitest-reporters'
 gem 'minitest-stub-const'
+gem 'prism', force_ruby_platform: true
 gem 'pry'
 gem 'puma' # dev-only: used by the blaze puma plugin tests
 gem 'railties' # dev-only: test harness for the Rails generators

@@ -11,7 +11,7 @@ module MixinBot
       script = <<~RUBY
         BLOCKED_PREFIXES = %w[
           faraday jose eth async protocol/websocket thor
-          active_support sha3 awesome_print cli/ui base64 logger
+          active_support sha3 awesome_print cli/ui base64 logger digest/blake3
         ].freeze
 
         module Kernel
@@ -40,11 +40,13 @@ module MixinBot
           'Async' => defined?(::Async),
           'MVM' => defined?(::MVM),
           'Logger' => defined?(::Logger),
-          'Base64' => defined?(::Base64)
+          'Base64' => defined?(::Base64),
+          'Digest::Blake3' => defined?(::Digest::Blake3)
         }.select { |_k, v| v }
 
         abort("unexpected constants defined: \#{forbidden.keys.join(', ')}") unless forbidden.empty?
         abort('sha3_256_hex missing') unless MixinBot.utils.sha3_256_hex('abc').size == 64
+        abort('blake3_hex mismatch') unless MixinBot.utils.blake3_hex('') == 'af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262'
         abort('Support::Base64 mismatch') unless MixinBot::Support::Base64.urlsafe_decode64('aGk') == 'hi'
       RUBY
 

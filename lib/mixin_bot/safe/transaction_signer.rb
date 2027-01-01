@@ -26,7 +26,7 @@ module MixinBot
           raise ArgumentError, 'spend_key must be at least 32 bytes' unless spend_key.is_a?(String) && spend_key.bytesize >= 32
 
           spend_digest = ::Digest::SHA512.digest(spend_key[...32])
-          msg = transaction.safe_wire? ? [transaction.hash].pack('H*') : ::Digest::Blake3.digest([raw].pack('H*'))
+          msg = transaction.safe_wire? ? [transaction.hash].pack('H*') : MixinBot::Crypto::Blake3.digest([raw].pack('H*'))
           y_scalar = MixinBot::Utils::Scalar.clamp(spend_digest[...32])
 
           transaction.signatures = sign_inputs(transaction, kwargs[:utxos], kwargs[:request], y_scalar, msg)

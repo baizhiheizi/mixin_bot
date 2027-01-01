@@ -17,7 +17,7 @@ gem 'mixin_bot'
 
 Run `bundle install`, or install globally with `gem install mixin_bot` to get the `mixinbot` executable without Bundler.
 
-Core runtime dependencies are minimal: only `bigdecimal`, `blake3-rb`, and `rbnacl` (plus `ffi`). HTTP uses stdlib `Net::HTTP`, JWT/OAEP use OpenSSL, and the CLI uses stdlib `OptionParser`.
+Core runtime dependencies are minimal: only `bigdecimal` and `rbnacl` (plus `ffi`). BLAKE3 is pure Ruby, HTTP uses stdlib `Net::HTTP`, JWT/OAEP use OpenSSL, and the CLI uses stdlib `OptionParser`.
 
 ### Optional integrations
 

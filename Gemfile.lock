@@ -3,7 +3,6 @@ PATH
   specs:
     mixin_bot (5.0.0)
       bigdecimal (>= 3.1)
-      blake3-rb (~> 1.5)
       rbnacl (~> 7.1)
 
 GEM
@@ -69,9 +68,6 @@ GEM
     base64 (0.3.0)
     benchmark (0.5.0)
     bigdecimal (4.1.4)
-    blake3-rb (1.8.3.0)
-      rb_sys (~> 0.9.124)
-    blake3-rb (1.8.3.0-x86_64-linux)
     bls12-381 (0.3.1)
       bigdecimal
       h2c (>= 0.2.1, < 0.3)
@@ -105,7 +101,6 @@ GEM
       scrypt (~> 3.0)
     fastimage (2.4.3)
     ffi (1.17.4)
-    ffi (1.17.4-x86_64-linux-gnu)
     ffi-compiler (1.4.2)
       ffi (>= 1.15.5)
       rake
@@ -162,10 +157,10 @@ GEM
       ruby-progressbar
     minitest-stub-const (0.6)
     nio4r (2.8.1)
-    nokogiri (1.19.7)
+    nokogiri (1.20.0)
       mini_portile2 (~> 2.8.2)
       racc (~> 1.4)
-    nokogiri (1.19.7-x86_64-linux-gnu)
+    nokogiri (1.20.0-x86_64-linux-gnu)
       racc (~> 1.4)
     openssl (3.3.3)
     parallel (2.3.0)
@@ -177,7 +172,6 @@ GEM
       prettyprint
     prettyprint (0.2.0)
     prism (2.3.0)
-    prism (2.3.0-x86_64-linux-gnu)
     protocol-hpack (1.5.1)
     protocol-http (0.72.1)
     protocol-http1 (0.41.1)
@@ -227,9 +221,6 @@ GEM
       zeitwerk (~> 2.6)
     rainbow (3.1.1)
     rake (13.4.2)
-    rake-compiler-dock (1.12.0)
-    rb_sys (0.9.128)
-      rake-compiler-dock (= 1.12.0)
     rbnacl (7.1.2)
       ffi (~> 1)
     rbs (4.4.1)
@@ -306,10 +297,12 @@ DEPENDENCIES
   benchmark
   eth (>= 0.5.17, < 0.6)
   fastimage
+  ffi
   jose (~> 1.1)
   minitest-reporters
   minitest-stub-const
   mixin_bot!
+  prism
   pry
   puma
   railties
@@ -321,4 +314,4 @@ DEPENDENCIES
   yard
 
 BUNDLED WITH
-   2.4.21
+  4.1.4
